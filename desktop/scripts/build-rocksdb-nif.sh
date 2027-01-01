@@ -17,18 +17,24 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) exit 0 ;; esac
 DEP="$ENGINE_DIR/deps/rocksdb"
 VERSION="$(sed -n 's/.*{vsn, *"\([^"]*\)".*/\1/p' "$DEP/src/rocksdb.app.src")"
 [ -n "$VERSION" ] || { echo "ERROR: no RocksDB dependency in $DEP" >&2; exit 1; }
+# The same version from its repository: the Hex package leaves out what
+# LZ4's bundled build needs. Update both with mix.lock.
+SOURCE_VERSION="3.1.1"
+SOURCE_COMMIT="1b96c244ca5baa2086af3803d2e0fb3cfbd523c1"
+[ "$VERSION" = "$SOURCE_VERSION" ] || { echo "ERROR: the engine uses RocksDB package $VERSION; pin that version's commit here" >&2; exit 1; }
 OUT="$DESKTOP_DIR/.cache/rocksdb/$VERSION/liberocksdb.dll"
 
 if [ ! -f "$OUT" ]; then
-  # A short path: RocksDB's own build nests past Windows' 260 characters. The
-  # copy also keeps the package itself untouched.
+  # A short path: RocksDB's own build nests past Windows' 260 characters.
   WORK="$(mktemp -d /c/erdb.XXXXXX)"
   trap 'rm -rf "$WORK"' EXIT
-  cp -R "$DEP/c_src" "$DEP/deps" "$WORK/"
+  git -c advice.detachedHead=false -c core.longpaths=true -c core.autocrlf=false clone -q --depth 1 \
+    --branch "$SOURCE_VERSION" https://github.com/EnkiMultimedia/erlang-rocksdb "$WORK/s"
+  [ "$(git -C "$WORK/s" rev-parse HEAD)" = "$SOURCE_COMMIT" ] || { echo "ERROR: $SOURCE_VERSION is not the pinned commit" >&2; exit 1; }
   # Snappy's release flags are replaced by this one, which drops the DLL
   # runtime and the optimizer everything it links with is built with.
-  sed -i 's|SNAPPY_RTTI_FLAG "/GR"|SNAPPY_RTTI_FLAG "/MD /O2 /DNDEBUG /GR"|' "$WORK/c_src/CMake/build-snappy.cmake"
-  grep -q '/MD /O2' "$WORK/c_src/CMake/build-snappy.cmake" || { echo "ERROR: Snappy's flags were not found" >&2; exit 1; }
+  sed -i 's|SNAPPY_RTTI_FLAG "/GR"|SNAPPY_RTTI_FLAG "/MD /O2 /DNDEBUG /GR"|' "$WORK/s/c_src/CMake/build-snappy.cmake"
+  grep -q '/MD /O2' "$WORK/s/c_src/CMake/build-snappy.cmake" || { echo "ERROR: Snappy's flags were not found" >&2; exit 1; }
   mkdir -p "$WORK/b"
   # The C++20 probe passes GCC's flag, which MSVC doesn't know; the standard
   # itself is set by CMAKE_CXX_STANDARD. zstd is off: its MSVC library has a
@@ -36,12 +42,12 @@ if [ ! -f "$OUT" ]; then
   # RocksDB's default, Snappy. OpenSSL goes in statically.
   run_msvc "$WORK/b" cmake -A x64 -DCOMPILER_SUPPORTS_CXX20=ON \
     -DWITH_BUNDLE_LZ4=ON -DWITH_BUNDLE_SNAPPY=ON -DWITH_ZSTD=OFF \
-    -DOPENSSL_USE_STATIC_LIBS=TRUE -DCMAKE_POLICY_VERSION_MINIMUM=3.5 '..\c_src'
+    -DOPENSSL_USE_STATIC_LIBS=TRUE -DCMAKE_POLICY_VERSION_MINIMUM=3.5 '..\s\c_src'
   # The binding first: a minute, where RocksDB takes half an hour.
   run_msvc "$WORK/b" cmake --build . --config Release --target croaring lz4 snappy -- -m -v:m
   run_msvc "$WORK/b" msbuild erocksdb.vcxproj -nologo -v:m -m -p:Configuration=Release -p:Platform=x64 -p:BuildProjectReferences=false -t:ClCompile
   run_msvc "$WORK/b" cmake --build . --config Release --target erocksdb -- -m -v:m
-  BUILT="$(find "$WORK/priv" "$WORK/b" -name liberocksdb.dll 2>/dev/null | head -1)"
+  BUILT="$(find "$WORK/s/priv" "$WORK/b" -name liberocksdb.dll 2>/dev/null | head -1)"
   [ -n "$BUILT" ] || { echo "ERROR: the build made no liberocksdb.dll" >&2; exit 1; }
   mkdir -p "$(dirname "$OUT")"
   cp "$BUILT" "$OUT"
