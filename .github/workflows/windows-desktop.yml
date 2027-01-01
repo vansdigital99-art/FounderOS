@@ -170,3 +170,75 @@ jobs:
         if: always()
         working-directory: desktop/backend-go
         run: go test ./internal/terminal/...
+
+  # The installer, from the three staged parts. 1.0.x is the version in
+  # package.json; the second one exists only to test an upgrade.
+  package:
+    needs: [engine, postgres, app]
+    runs-on: windows-latest
+    concurrency:
+      group: win-package-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        build: [release, upgrade]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v4
+        with: { name: win-engine, path: desktop/resources/engine }
+      - uses: actions/download-artifact@v4
+        with: { name: win-postgres, path: desktop/resources/postgres }
+      - uses: actions/download-artifact@v4
+        with: { name: win-app-parts, path: . }
+      - working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - if: matrix.build == 'upgrade'
+        working-directory: desktop
+        run: npm version patch --no-git-tag-version
+      - name: Package and make the installer
+        working-directory: desktop
+        run: npx electron-forge make --platform=win32 --arch=x64
+      - working-directory: desktop
+        run: find out/make -type f -exec ls -l {} +
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.build == 'release' && 'FounderOS-Windows-Installer' || 'win-upgrade-installer' }}
+          path: desktop/out/make/squirrel.windows/x64
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  # A runner that has never built FounderOS: install, use, restart, upgrade,
+  # uninstall (tests/windows/installed.mjs says what each step proves).
+  install:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: desktop/tests/windows
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with: { name: FounderOS-Windows-Installer, path: release }
+      - uses: actions/download-artifact@v4
+        with: { name: win-upgrade-installer, path: upgrade }
+      - working-directory: desktop/tests/windows
+        run: npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1.56
+      - name: Install, use, restart, upgrade, uninstall
+        working-directory: desktop/tests/windows
+        run: node installed.mjs "$GITHUB_WORKSPACE/release" "$GITHUB_WORKSPACE/upgrade"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-install-report
+          path: desktop/tests/windows/report
+          retention-days: 14

@@ -185,6 +185,12 @@ const config: ForgeConfig = {
     new MakerSquirrel({
       name: "FounderOS",
       setupIcon: "./resources/icons/icon.ico",
+      setupExe: "FounderOS-Setup-x64.exe",
+      noMsi: true,
+      // Signed only when a certificate is given (docs/founderos/PACKAGING.md).
+      ...(process.env.WINDOWS_CERT_FILE
+        ? { certificateFile: process.env.WINDOWS_CERT_FILE, certificatePassword: process.env.WINDOWS_CERT_PASSWORD }
+        : {}),
     }),
     new MakerZIP({}, ["darwin"]),
     new MakerDMG({

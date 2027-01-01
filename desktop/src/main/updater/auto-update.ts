@@ -1,5 +1,6 @@
 import { app, dialog } from "electron";
 import { sendToMainWindow } from "../window";
+import { SquirrelWindowsUpdater } from "./squirrel-windows";
 
 // Lazy-loaded auto-updater to avoid initialization errors
 let autoUpdater: any = null;
@@ -62,6 +63,9 @@ function isVersionAtLeast(version: string, minimum: string): boolean {
 }
 
 function getAutoUpdater() {
+  if (!autoUpdater && process.platform === "win32") {
+    autoUpdater = new SquirrelWindowsUpdater(UPDATE_URL);
+  }
   if (!autoUpdater) {
     // Only import when needed (after app is ready)
     const { autoUpdater: au } = require("electron-updater");
@@ -270,7 +274,7 @@ export async function checkForUpdatesInteractive(): Promise<void> {
         type: "info",
         buttons: ["OK"],
         title: "Update Available",
-        message: `FounderOS ${result.version} is available.`,
+        message: result.version ? `FounderOS ${result.version} is available.` : "A new version of FounderOS is available.",
         detail:
           "It is downloading now. You will be prompted to restart and install when it is ready.",
       });

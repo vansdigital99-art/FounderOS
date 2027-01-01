@@ -21,7 +21,6 @@ import { buildSessionEnv, readServerEnvKeys } from "./env";
 import { commandOnPath, registerTermIpc } from "./ipc";
 import { usePaneHost } from "../win32/pane-host";
 import { useProcessHelper } from "../win32/process-table";
-import { useShellChoiceFile } from "../win32/shells";
 import { ownEnvNames } from "../win32/user-env";
 import { daemonPtyCore } from "./local-core";
 import { PortPoller, type DetectedPort } from "./ports/scanner";
@@ -118,7 +117,6 @@ export function setupTerminals(opts: {
   const idle = Number(process.env.FOS_PTY_DAEMON_IDLE_MS);
   if (process.platform === "win32") {
     const resources = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources");
-    useShellChoiceFile(path.join(app.getPath("userData"), "terminal-shell.json"));
     useProcessHelper(() => path.join(resources, "bin", target, "fos-ps.exe"));
     usePaneHost(nodePath);
   }

@@ -1,0 +1,238 @@
+// The installed Windows app, end to end, on a machine that never built it:
+//   install    the setup .exe, silently; program, shortcut and uninstall entry exist
+//   launch     the window loads the web app from the app's own server and database
+//   account    the first account signs up; its session and workspace answer
+//   engine     the bundled OptimalEngine answers, and refuses a call without its key
+//   terminal   a real shell through the terminal service runs a typed command
+//   restart    quitting stops every service; the next start keeps the session and data
+//   upgrade    a newer setup over it keeps both, with a database backup taken first
+//   uninstall  the program and its processes go; the owner's data stays
+// Usage: node installed.mjs <release folder> <upgrade folder>
+// Writes report/: results.json, screenshots and the app's own log.
+
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright-core";
+
+const [releaseDir, upgradeDir] = process.argv.slice(2);
+const report = path.resolve("report");
+fs.mkdirSync(report, { recursive: true });
+const installRoot = path.join(process.env.LOCALAPPDATA, "FounderOS");
+const userData = path.join(process.env.APPDATA, "FounderOS");
+const CDP = 9333;
+const ACCOUNT = { name: "Install Test", email: "install-test@example.com", password: "Correct-Horse-42-Battery" };
+const MARK = `fos-${Date.now()}`;
+
+const results = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, ms, fn) {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch (e) {
+      last = e;
+    }
+    await sleep(1000);
+  }
+  throw new Error(`timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
+}
+function assert(ok, message) {
+  if (!ok) throw new Error(message);
+}
+async function step(name, fn) {
+  const t = Date.now();
+  try {
+    const detail = await fn();
+    results.push({ name, result: "pass", seconds: Math.round((Date.now() - t) / 1000), detail });
+    console.log(`PASS ${name} (${Math.round((Date.now() - t) / 1000)} s)${detail ? ` ${JSON.stringify(detail)}` : ""}`);
+  } catch (e) {
+    results.push({ name, result: "fail", error: e.message });
+    console.log(`FAIL ${name}: ${e.message}`);
+    throw e;
+  }
+}
+
+const ps = (script) => execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" }).trim();
+/** Processes whose program is inside the install folder. */
+function ours() {
+  const out = ps(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${installRoot}\\*' } | ForEach-Object { "$($_.ProcessId) $($_.Name)" }`);
+  return out ? out.split(/\r?\n/) : [];
+}
+const setupIn = (dir) => path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith(".exe")));
+function appDir() {
+  const dirs = fs.readdirSync(installRoot).filter((d) => d.startsWith("app-"));
+  const key = (d) => d.slice(4).split(".").map((n) => n.padStart(6, "0")).join(".");
+  return path.join(installRoot, dirs.sort((a, b) => key(a).localeCompare(key(b))).at(-1));
+}
+
+async function install(dir) {
+  const before = fs.existsSync(installRoot) ? appDir() : "";
+  execFileSync(setupIn(dir), ["--silent"], { stdio: "inherit", timeout: 600_000 });
+  const exe = await until("the installed program", 300_000, () => {
+    const d = appDir();
+    const f = path.join(d, "FounderOS.exe");
+    return d !== before && fs.existsSync(f) && f;
+  });
+  // Squirrel may start the app itself at the end.
+  await sleep(15_000);
+  return exe;
+}
+
+let browser, page;
+const log = fs.createWriteStream(path.join(report, "app.log"), { flags: "a" });
+async function launch() {
+  if (ours().some((p) => p.endsWith(" FounderOS.exe"))) await quit();
+  const exe = path.join(appDir(), "FounderOS.exe");
+  const child = spawn(exe, [`--remote-debugging-port=${CDP}`], { stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.pipe(log, { end: false });
+  child.stderr.pipe(log, { end: false });
+  browser = await until("the app's window", 120_000, () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`));
+  page = await until("the web app from the app's own server", 400_000, async () => {
+    const pages = browser.contexts().flatMap((c) => c.pages());
+    return pages.find((p) => /^http:\/\/127\.0\.0\.1:\d+\//.test(p.url()));
+  }).catch(async (e) => {
+    const pages = browser.contexts().flatMap((c) => c.pages());
+    for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(report, `stuck-${i}.png`) }).catch(() => undefined);
+    throw new Error(`${e.message}; pages: ${pages.map((p) => p.url()).join(", ")}`);
+  });
+  await page.waitForLoadState("domcontentloaded");
+}
+async function quit() {
+  await browser?.close().catch(() => undefined);
+  browser = undefined;
+  // No /F: this closes the window, as the owner would.
+  ps("Get-Process FounderOS -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }");
+  await until("the app and its services to stop", 90_000, () => !ours().some((p) => / (FounderOS|founderos-server|postgres|erl|epmd)\.exe$/.test(p))).catch((e) => {
+    throw new Error(`${e.message}; still running: ${ours().join(", ")}`);
+  });
+}
+const call = (method, url, body) =>
+  page.evaluate(
+    async ([m, u, b]) => {
+      const headers = { "content-type": "application/json" };
+      const ws = localStorage.getItem("fos-workspace-id");
+      if (ws) headers["x-workspace-id"] = ws;
+      const r = await fetch(u, { method: m, headers, credentials: "include", body: b ? JSON.stringify(b) : undefined });
+      const t = await r.text();
+      let json = null;
+      try {
+        json = JSON.parse(t);
+      } catch {}
+      return { status: r.status, json, text: t.slice(0, 400) };
+    },
+    [method, url, body],
+  );
+const shot = (name) => page.screenshot({ path: path.join(report, `${name}.png`) });
+
+async function terminal() {
+  const out = await page.evaluate(async (mark) => {
+    const term = window.fos.term;
+    const a = await term.available();
+    if (!a.ok) return { error: a.reason };
+    let text = "";
+    const off = term.onOutput((e) => (text += e.data));
+    const s = await term.open({ cols: 120, rows: 30 });
+    const id = s.sessionId ?? s.id ?? s;
+    await term.attach(id);
+    await new Promise((r) => setTimeout(r, 4000));
+    await term.input(id, `echo "${mark}-$(40+2)"\r`);
+    const end = Date.now() + 40000;
+    while (Date.now() < end && !text.includes(`${mark}-42`)) await new Promise((r) => setTimeout(r, 300));
+    off();
+    await term.kill(id);
+    return { ran: text.includes(`${mark}-42`), text: text.slice(-400) };
+  }, MARK);
+  assert(!out.error, out.error);
+  assert(out.ran, `no output from the shell: ${JSON.stringify(out.text)}`);
+}
+
+try {
+  await step("install", async () => {
+    const exe = await install(releaseDir);
+    const entry = ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FounderOS').DisplayVersion");
+    assert(entry, "no uninstall entry");
+    const links = ps("Get-ChildItem -Recurse \"$env:APPDATA\\Microsoft\\Windows\\Start Menu\" -Filter FounderOS.lnk | ForEach-Object FullName");
+    assert(links, "no Start menu shortcut");
+    return { version: entry, exe };
+  });
+  await step("launch", async () => {
+    await launch();
+    const health = await call("GET", "/health");
+    assert(health.status === 200, `GET /health: ${health.status} ${health.text}`);
+    await sleep(3000);
+    await shot("1-first-launch");
+    return { url: page.url() };
+  });
+  await step("account", async () => {
+    const r = await call("POST", "/api/v1/auth/sign-up/email", ACCOUNT);
+    assert(r.status < 300, `sign-up: ${r.status} ${r.text}`);
+    await page.reload();
+    await sleep(8000);
+    await shot("2-signed-up");
+    const ws = await call("GET", "/api/v1/workspaces");
+    assert(ws.status === 200, `workspaces: ${ws.status} ${ws.text}`);
+    const list = Array.isArray(ws.json) ? ws.json : (ws.json.workspaces ?? ws.json.items ?? []);
+    assert(list.length > 0, `no workspace: ${ws.text}`);
+    await page.evaluate((id) => localStorage.setItem("fos-workspace-id", id), list[0].id);
+    await page.reload();
+    await sleep(8000);
+    await shot("3-workspace");
+    return { workspace: list[0].name, url: page.url() };
+  });
+  await step("engine", async () => {
+    await until("the engine's process", 120_000, () => ours().some((p) => p.endsWith(" erl.exe")));
+    const code = await until("the engine's answer", 180_000, async () => (await fetch("http://127.0.0.1:4200/api/health")).status);
+    assert(code === 401, `the engine answered ${code} without its key`);
+  });
+  await step("terminal", terminal);
+  await step("restart", async () => {
+    await quit();
+    await launch();
+    const me = await call("GET", "/api/v1/workspaces");
+    assert(me.status === 200, `the session or data did not survive: ${me.status} ${me.text}`);
+    await sleep(5000);
+    await shot("4-after-restart");
+    await terminal();
+  });
+  await step("upgrade", async () => {
+    const before = path.basename(appDir());
+    await quit();
+    await install(upgradeDir);
+    const after = path.basename(appDir());
+    assert(after !== before, `still ${before}`);
+    await launch();
+    const me = await call("GET", "/api/v1/workspaces");
+    assert(me.status === 200, `the session or data did not survive: ${me.status} ${me.text}`);
+    const backups = fs.readdirSync(path.join(userData, "postgres", "backups"));
+    assert(backups.length > 0, "no database backup before the upgrade");
+    await sleep(5000);
+    await shot("5-after-upgrade");
+    await terminal();
+    return { before, after, backups };
+  });
+  await step("uninstall", async () => {
+    await quit();
+    execFileSync(path.join(installRoot, "Update.exe"), ["--uninstall", "-s"], { timeout: 300_000 });
+    await until("the program to go", 120_000, () => !fs.readdirSync(installRoot, { recursive: true }).some((f) => String(f).endsWith("FounderOS.exe"))).catch(() => {
+      if (fs.existsSync(installRoot)) throw new Error(`left behind: ${fs.readdirSync(installRoot).join(", ")}`);
+    });
+    assert(ours().length === 0, `still running: ${ours().join(", ")}`);
+    assert(fs.existsSync(path.join(userData, "postgres", "data", "PG_VERSION")), "the owner's database was removed");
+  });
+} catch {
+  process.exitCode = 1;
+} finally {
+  if (page) await shot("last").catch(() => undefined);
+  for (const f of [path.join(userData, "postgres", "postgres.log"), path.join(installRoot, "SquirrelSetup.log"), path.join(os.homedir(), "FounderOS", "run", "daemon.log")]) {
+    if (fs.existsSync(f)) fs.copyFileSync(f, path.join(report, path.basename(f)));
+  }
+  fs.writeFileSync(path.join(report, "processes.txt"), ours().join("\n"));
+  fs.writeFileSync(path.join(report, "results.json"), JSON.stringify(results, null, 2));
+  log.end();
+  process.exit();
+}

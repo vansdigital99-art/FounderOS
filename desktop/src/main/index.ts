@@ -78,7 +78,7 @@ import { w13WindowOptions } from "./desktop-window";
 import { CanopyManager, canopyDatabaseUrl } from "./canopy/manager";
 import { localServerByDefault, readDotenvValue, sidecarWorkDir } from "./backend/sidecar";
 import { ensureServerSecrets, PostgresManager } from "./postgres/manager";
-import { systemWindowsShell, windowsShells, writeShellChoice } from "./win32/shells";
+import { systemWindowsShell, useShellChoiceFile, windowsShells, writeShellChoice } from "./win32/shells";
 import { stopBackgroundProcesses } from "./win32/uninstall";
 import { desktopOrigin } from "./desktop-urls";
 import { founderOSTargets } from "./security/browser-local";
@@ -136,6 +136,8 @@ let postgresManager: PostgresManager | null = null;
 // request path calls resolveApiUrl(), which follows a newly saved address.
 installStoredServerAddress({ userData: () => app.getPath("userData"), isPackaged: app.isPackaged });
 const API_URL = resolveApiUrl();
+
+if (process.platform === "win32") useShellChoiceFile(path.join(app.getPath("userData"), "terminal-shell.json"));
 
 // The app's own Postgres (Windows builds carry one). With it, and no other
 // server named, the installed app runs its own server.
