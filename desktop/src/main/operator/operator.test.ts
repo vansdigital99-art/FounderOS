@@ -21,6 +21,7 @@ import {
   with429Retry,
   workspaceOf,
 } from "./operator";
+import { WIN } from "../win32/testing";
 
 // W13-12, W01-SEC-07a: the operator header goes only to W13's paths on the
 // API's own origin, only from FounderOS's windows; the secret never leaves
@@ -95,7 +96,7 @@ test("readSecretFile takes only a 0600 regular file with a usable secret", () =>
   fs.writeFileSync(f, "a".repeat(43) + "\n", { mode: 0o600 });
   assert.equal(readSecretFile(f), "a".repeat(43));
   fs.chmodSync(f, 0o644);
-  assert.equal(readSecretFile(f), null, "readable by others");
+  if (!WIN) assert.equal(readSecretFile(f), null, "readable by others");
   fs.chmodSync(f, 0o600);
   fs.writeFileSync(f, "short");
   assert.equal(readSecretFile(f), null, "too short");

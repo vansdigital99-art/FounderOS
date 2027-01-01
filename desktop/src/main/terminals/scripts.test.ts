@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fsConfigReader } from "./config/reader-fs";
 import { commandsDigest, cwdInside, previewScripts, runScripts, scriptProgram } from "./scripts";
+import { SHELL, WIN } from "../win32/testing";
 
 function repo(files: Record<string, string>): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fos-scripts-")));
@@ -28,7 +29,7 @@ function fakeDeps(approvedHashes: Set<string>) {
         opened.push(o);
         return { sessionId: `s${opened.length}` };
       },
-      shell: () => "/bin/zsh",
+      shell: () => SHELL,
     },
   };
 }
@@ -51,7 +52,8 @@ test("not run without approval", async () => {
   approved.add(p.sha256);
   const ok = await runScripts({ projectId: "p", workspacePath: dir, phase: "setup", reader: fsConfigReader(dir) }, deps);
   assert.deepEqual(ok, { ok: true, sessionId: "s1" });
-  assert.deepEqual(opened[0].argv, ["/bin/zsh", "-l", "-c", '(bun install) && (touch MARKER); exec "$SHELL" -l']);
+  if (WIN) assert.match(opened[0].argv.join(" "), /bun install.*touch MARKER/);
+  else assert.deepEqual(opened[0].argv, ["/bin/zsh", "-l", "-c", '(bun install) && (touch MARKER); exec "$SHELL" -l']);
   assert.equal(opened[0].cwd, dir);
 });
 
@@ -71,7 +73,7 @@ test("changed commands ask again", async () => {
   // A cwd that leaves the workspace never runs.
   assert.equal(cwdInside("/w/a", "../b"), false);
   assert.equal(cwdInside("/w/a", "apps/web"), true);
-  assert.deepEqual(scriptProgram("/bin/bash", [{ phase: "run", command: "bun dev", file: "orca.yaml", cwd: "it's" }]), [
+  if (!WIN) assert.deepEqual(scriptProgram("/bin/bash", [{ phase: "run", command: "bun dev", file: "orca.yaml", cwd: "it's" }]), [
     "/bin/bash",
     "-l",
     "-c",

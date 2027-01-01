@@ -10,6 +10,7 @@ import { startFakeServer } from "../testing";
 import { decodeFrame, encodeFrame, FrameDecoder, MAX_FRAME_BYTES } from "./framing";
 import { CLIENT_MESSAGE_TYPES, SERVER_MESSAGE_TYPES, type ClientMessage, type ServerMessage } from "./messages";
 import { CURRENT_PROTOCOL_VERSION, compareVersions } from "./version";
+import { daemonEndpoint } from "../endpoint";
 
 const meta = { shell: "/bin/zsh", argv: ["-l"], cwd: "/tmp", env: { TERM: "xterm-256color" }, cols: 80, rows: 24 };
 const CLIENT: ClientMessage[] = [
@@ -91,11 +92,11 @@ test("version mismatch answers error", async () => {
 });
 
 test("a frame before hello, or a hello without the token, gets no reply", async () => {
-  const { server, socketPath } = await startFakeServer();
+  const { server, socketPath, token } = await startFakeServer();
   try {
     for (const first of [{ type: "list" }, { type: "hello", protocols: [3] }, { type: "hello", protocols: [3], token: "00".repeat(32) }]) {
       const got = await new Promise<{ bytes: number; closed: boolean }>((resolve) => {
-        const s = net.createConnection(socketPath);
+        const s = net.createConnection(daemonEndpoint(socketPath, token));
         let bytes = 0;
         s.on("data", (b) => (bytes += b.length));
         s.on("close", () => resolve({ bytes, closed: true }));

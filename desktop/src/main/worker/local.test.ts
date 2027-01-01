@@ -5,12 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import * as local from "./local";
 
+// Windows allows no < or > in a name.
+const SUPPORT = process.platform === "win32" ? "support & x" : "support & <x>";
 const TOKEN = "fosw_0123456789abcdef0123456789abcdef_c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0";
 
 function setup(opts: { bootstrapCode?: number; printOut?: string; watcher?: boolean } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "fos-worker-local-"));
   const paths = local.pathsFor(path.join(root, "home"), {
-    FOS_WORKER_HOME: path.join(root, "support & <x>"),
+    FOS_WORKER_HOME: path.join(root, SUPPORT),
     FOS_LAUNCH_AGENTS_DIR: path.join(root, "agents"),
     FOS_WORKER_STATE: path.join(root, "state"),
   });
@@ -41,7 +43,7 @@ test("validateInstall takes only a machine token and a plain http(s) URL", () =>
   }
 });
 
-test("the LaunchAgent plist is escaped and restarts only on a crash", () => {
+test("the LaunchAgent plist is escaped and restarts only on a crash", { skip: process.platform === "win32" && "launchd is macOS; the Windows task is win32/win32.test.ts" }, () => {
   const { paths } = setup();
   const xml = local.plistXml(paths, "/opt/homebrew/bin:/usr/bin");
   assert.match(xml, /<key>Label<\/key><string>com\.founderos\.watcher<\/string>/);
@@ -52,7 +54,7 @@ test("the LaunchAgent plist is escaped and restarts only on a crash", () => {
   assert.match(xml, /<string>--state<\/string>/);
 });
 
-test("installLocal writes a 0600 worker.json, the watcher and the plist, then bootstraps gui/<uid>", async () => {
+test("installLocal writes a 0600 worker.json, the watcher and the plist, then bootstraps gui/<uid>", { skip: process.platform === "win32" && "launchd is macOS; the Windows task is win32/win32.test.ts" }, async () => {
   const { paths, deps, calls } = setup();
   const r = await local.installLocal({ token: TOKEN, apiUrl: "http://127.0.0.1:8801" }, deps);
   assert.equal(r.tokenHint, `ending ${TOKEN.slice(-4)}`);

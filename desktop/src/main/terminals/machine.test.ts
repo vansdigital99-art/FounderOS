@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileMachineStore, machineIdFor, MachineRegistry, setMachineRegistry } from "./machine";
+import { assertMode } from "../win32/testing";
 
 const WS = "0193a1b2-c3d4-7e5f-8a6b-0000000000ff";
 const MAC = "0193a1b2-c3d4-7e5f-8a6b-0000000000a1";
@@ -58,8 +59,8 @@ test("registers once through M06's route and keeps the id in main, 0600", async 
   assert.equal(reg.idFor(WS), MAC);
   // On disk: 0600 in a 0700 folder; the token only encrypted.
   const file = path.join(dir, "machines.json");
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assertMode(file, 0o600);
+  assertMode(dir, 0o700);
   const text = fs.readFileSync(file, "utf8");
   assert.doesNotMatch(text, /fos_mt_secret_token/);
   assert.equal(Buffer.from(JSON.parse(text)[WS].token, "base64").toString(), "enc:fos_mt_secret_token");

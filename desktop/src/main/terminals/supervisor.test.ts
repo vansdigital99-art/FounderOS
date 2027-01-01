@@ -14,7 +14,11 @@ import { IdleTimer, Server } from "../pty-daemon/Server";
 import { tempRunDir, tsxDaemonBundle } from "../pty-daemon/testing";
 import { DaemonClient } from "./client";
 import { daemonPaths, ensureRunDir, sha256File, Supervisor, SupervisorError, type SupervisorOptions } from "./supervisor";
+import { daemonEndpoint } from "../pty-daemon/endpoint";
+import { system32 } from "../win32/spawn";
+import { assertMode, parentEnv, SHELL, WIN } from "../win32/testing";
 
+const CMD = system32("cmd.exe");
 const yes = async () => true;
 const no = async () => false;
 
@@ -31,7 +35,7 @@ function setup(over: Partial<SupervisorOptions> = {}) {
     expectedSha256: sha256File(bundle),
     packaged: false,
     parentEnv: { ...process.env, FOS_OPERATOR_SECRET: "op-secret-should-not-pass", HOME: process.env.HOME },
-    shell: () => "/bin/sh",
+    shell: () => (WIN ? SHELL : "/bin/sh"),
     idleMs: 60_000,
     spawn: (cmd, args, o) => {
       spawned.push({ cmd, args, env: o.env as Record<string, string> });
@@ -67,9 +71,9 @@ test("run folder 0700", async () => {
   const { sup, paths } = setup();
   try {
     await sup.ensure(yes);
-    assert.equal(fs.statSync(paths.runDir).mode & 0o777, 0o700);
-    assert.equal(fs.statSync(paths.token).mode & 0o777, 0o600);
-    assert.equal(fs.statSync(paths.log).mode & 0o777, 0o600);
+    assertMode(paths.runDir, 0o700);
+    assertMode(paths.token, 0o600);
+    assertMode(paths.log, 0o600);
   } finally {
     await stop(sup);
   }
@@ -78,13 +82,13 @@ test("run folder 0700", async () => {
   const wide = path.join(d, "wide");
   fs.mkdirSync(wide, { mode: 0o755 });
   fs.chmodSync(wide, 0o755);
-  assert.throws(() => ensureRunDir(wide), /private to you/);
+  if (!WIN) assert.throws(() => ensureRunDir(wide), /private to you/);
   const link = path.join(d, "link");
   fs.symlinkSync(wide, link);
   assert.throws(() => ensureRunDir(link), /symlink/);
 });
 
-test("socket mode 0600", async () => {
+test("socket mode 0600", { skip: WIN && "Windows uses a named pipe (pty-daemon/endpoint.ts): no socket file to check" }, async () => {
   const { sup, paths } = setup();
   try {
     await sup.ensure(yes);
@@ -96,7 +100,7 @@ test("socket mode 0600", async () => {
   }
 });
 
-test("symlinked socket refused", async () => {
+test("symlinked socket refused", { skip: WIN && "Windows uses a named pipe (pty-daemon/endpoint.ts): no socket file to check" }, async () => {
   const { sup, paths, spawned } = setup();
   fs.mkdirSync(paths.runDir, { mode: 0o700, recursive: true });
   fs.chmodSync(paths.runDir, 0o700);
@@ -112,7 +116,7 @@ test("symlinked socket refused", async () => {
   }
 });
 
-test("stale socket replaced", async () => {
+test("stale socket replaced", { skip: WIN && "Windows uses a named pipe (pty-daemon/endpoint.ts): no socket file to check" }, async () => {
   const { sup, paths, spawned } = setup();
   fs.mkdirSync(paths.runDir, { mode: 0o700, recursive: true });
   fs.chmodSync(paths.runDir, 0o700);
@@ -140,7 +144,7 @@ test("wrong or missing token closed with no reply", async () => {
       { type: "hello", protocols: [3], token: crypto.randomBytes(32).toString("hex") },
     ]) {
       const got = await new Promise<{ bytes: number; closed: boolean }>((resolve) => {
-        const s = net.createConnection(paths.socket);
+        const s = net.createConnection(daemonEndpoint(paths.socket, Buffer.from(fs.readFileSync(paths.token, "utf8").trim(), "hex")));
         let bytes = 0;
         s.on("data", (b) => (bytes += b.length));
         s.on("close", () => resolve({ bytes, closed: true }));
@@ -170,11 +174,11 @@ test("token absent from child env", async () => {
     // A session's env, as its shell sees it.
     let out = "";
     c.onOutput((e) => (out += e.data.toString("utf8")));
-    await c.open("envdump", { shell: "/usr/bin/env", argv: [], cwd: paths.runDir, env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME ?? "/" }, cols: 200, rows: 50 });
+    await c.open("envdump", { shell: WIN ? CMD : "/usr/bin/env", argv: WIN ? ["/d", "/c", "set"] : [], cwd: paths.runDir, env: parentEnv(process.env.HOME ?? "/"), cols: 200, rows: 50 });
     await c.subscribe("envdump");
     const until = Date.now() + 5000;
-    while (!out.includes("PATH=") && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(out.includes("PATH="), "the child printed its env");
+    while (!/PATH=/i.test(out) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(/PATH=/i.test(out), "the child printed its env");
     assert.ok(!out.includes(token), "the token is not in the child's env");
     assert.ok(!out.includes(token.slice(0, 16)));
   } finally {
@@ -185,7 +189,7 @@ test("token absent from child env", async () => {
 test("quit completely ends the daemon and its sessions", async () => {
   const { sup, paths } = setup();
   const c = await sup.ensure(yes);
-  const { pid } = await c.open("q", { shell: "/bin/sh", argv: [], cwd: paths.runDir, env: { PATH: "/usr/bin:/bin" }, cols: 80, rows: 24 });
+  const { pid } = await c.open("q", { shell: WIN ? CMD : "/bin/sh", argv: [], cwd: paths.runDir, env: parentEnv(paths.runDir), cols: 80, rows: 24 });
   await sup.quitCompletely();
   assert.equal(fs.existsSync(paths.socket), false);
   await new Promise((r) => setTimeout(r, 300));

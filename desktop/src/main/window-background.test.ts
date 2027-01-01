@@ -13,6 +13,7 @@ import {
   windowStatePath,
   writeStoredBackground,
 } from "./window-background";
+import { assertMode } from "./win32/testing";
 
 // W02-18: the window background follows the ground.
 
@@ -47,7 +48,7 @@ test("the file is written at 0600 and read back; junk reads as nothing", () => {
   assert.equal(creationBackground(dir, true), "#18191d");
   assert.equal(creationBackground(dir, false), "#e8e8eb");
   writeStoredBackground(dir, "#030304");
-  assert.equal(fs.statSync(windowStatePath(dir)).mode & 0o777, 0o600);
+  assertMode(windowStatePath(dir), 0o600);
   assert.equal(readStoredBackground(dir), "#030304");
   assert.equal(creationBackground(dir, false), "#030304");
   assert.throws(() => writeStoredBackground(dir, "red"));

@@ -16,6 +16,7 @@ import { daemonPaths, sha256File, Supervisor } from "../supervisor";
 import { planLaunch } from "./launch";
 import { forkPlan, resumePlan } from "./resume";
 import { fakeHarness, fakePolicy, fixtureHome } from "./testing";
+import { parentEnv, SHELL, WIN } from "../../win32/testing";
 
 function treeHash(dir: string): string {
   const h = crypto.createHash("sha256");
@@ -47,8 +48,8 @@ test("launch, resume, fork and status write nothing under the fixture home's dot
     node: () => process.execPath,
     expectedSha256: sha256File(bundle),
     packaged: false,
-    parentEnv: { PATH: "/usr/bin:/bin", HOME: home },
-    shell: () => "/bin/sh",
+    parentEnv: parentEnv(home),
+    shell: () => (WIN ? SHELL : "/bin/sh"),
   });
   const written: string[] = [];
   const orig = new Map<string, unknown>();
@@ -66,13 +67,13 @@ test("launch, resume, fork and status write nothing under the fixture home's dot
     const client = await sup.ensure(async () => true);
     const claude = { ...SEED_PRESETS[0]!, command: bin };
     const policy = fakePolicy();
-    const deps = { operator: true, env: {}, policy, loginShell: "/bin/zsh", cwd: root, newUuid: () => crypto.randomUUID() };
+    const deps = { operator: true, env: {}, policy, loginShell: SHELL, cwd: root, newUuid: () => crypto.randomUUID() };
     const launched = await planLaunch({ workspaceId: "w", presetId: "claude", prompt: "hi" }, claude, deps);
     assert.ok(launched.ok);
     const r = resumePlan(claude, launched.plan.harnessSessionId);
     const f = forkPlan(claude, launched.plan.harnessSessionId);
     assert.ok(r.ok && f.ok);
-    const env = buildSessionEnv({ parent: { HOME: home, PATH: "/usr/bin:/bin" }, shell: "/bin/sh" });
+    const env = buildSessionEnv({ parent: parentEnv(home), shell: WIN ? SHELL : "/bin/sh" });
     let i = 0;
     for (const argvTail of [null, r.args, f.args]) {
       const plan = argvTail ? await planLaunch({ workspaceId: "w", presetId: "claude" }, claude, deps, { args: argvTail }) : launched;

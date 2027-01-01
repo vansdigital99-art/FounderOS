@@ -12,6 +12,7 @@ import {
   testServerAddress,
   writeStoredServer,
 } from "./server-address";
+import { assertMode } from "./win32/testing";
 
 // W15-08: env, then <userData>/server.json (0600), then the default; https,
 // or http on this Mac only.
@@ -54,13 +55,13 @@ test("set writes server.json at mode 0600 and get reads it back", () => {
   const r = writeStoredServer(dir, "https://app.example.com/");
   assert.deepEqual(r, { ok: true, url: "https://app.example.com" });
   const st = fs.statSync(serverFilePath(dir));
-  assert.equal(st.mode & 0o777, 0o600);
+  assertMode(serverFilePath(dir), 0o600);
   assert.equal(JSON.parse(fs.readFileSync(serverFilePath(dir), "utf8")).url, "https://app.example.com");
   assert.equal(readStoredServer(dir), "https://app.example.com");
   // A second save replaces it, still 0600, with no temp file left behind.
   writeStoredServer(dir, "http://127.0.0.1:9999");
   assert.equal(readStoredServer(dir), "http://127.0.0.1:9999");
-  assert.equal(fs.statSync(serverFilePath(dir)).mode & 0o777, 0o600);
+  assertMode(serverFilePath(dir), 0o600);
   assert.deepEqual(fs.readdirSync(dir), ["server.json"]);
 });
 

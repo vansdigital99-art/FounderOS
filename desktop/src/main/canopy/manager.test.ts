@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { canopyEnv, canopyPreflight, canopyReleaseBin, CanopyManager, healthy, loadOrCreateSecretKeyBase } from "./manager";
+import { assertMode } from "../win32/testing";
 
 // W13-33's code path (the packaged proof waits on a Postgres the packaged
 // app can reach, CR9): Canopy starts only beside the app's own server, with
@@ -69,5 +70,5 @@ test("healthy needs the shared secret; SECRET_KEY_BASE is kept at 0600", async (
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fos-canopy-")), "canopy");
   const a = loadOrCreateSecretKeyBase(dir);
   assert.equal(loadOrCreateSecretKeyBase(dir), a);
-  assert.equal(fs.statSync(path.join(dir, "secret_key_base")).mode & 0o777, 0o600);
+  assertMode(path.join(dir, "secret_key_base"), 0o600);
 });

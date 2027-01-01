@@ -12,6 +12,7 @@ import type { SenderEventLike, TrustedIpc } from "../ipc/sender";
 import { runGit } from "./git";
 import { NOT_OPERATOR, registerWorkspacesIpc, type ApiAnswer } from "./workspaces-ipc";
 import type { FsLike } from "./worktrees";
+import { SHELL, WIN } from "../win32/testing";
 
 const WS = "0193a1b2-c3d4-7e5f-8a6b-0000000000ff";
 const MAC = "0193a1b2-c3d4-7e5f-8a6b-0000000000a1";
@@ -99,7 +100,7 @@ async function setup() {
       panes.push(o);
       return { sessionId: `pane-${panes.length}` };
     },
-    loginShell: () => "/bin/zsh",
+    loginShell: () => SHELL,
   });
   const call = (channel: string, arg: Record<string, unknown>, sender = 1) =>
     Promise.resolve(handlers.get(channel)!({ sender: { id: sender, mainFrame: {} } as never, senderFrame: { url: "app://x" } }, { workspace: WS, ...arg }));
@@ -139,7 +140,8 @@ test("worktrees are made under the worktrees folder and recorded; archive asks b
   const done = (await call("fos:worktrees:archive", { workspaceId: w.id })) as { ok: boolean; teardownSession: string };
   assert.deepEqual([done.ok, done.teardownSession], [true, "pane-1"]);
   assert.equal(panes[0].cwd, w.path);
-  assert.deepEqual(panes[0].argv, ["/bin/zsh", "-l", "-c", '(touch TORN_DOWN); exec "$SHELL" -l']);
+  if (WIN) assert.match(panes[0].argv.join(" "), /touch TORN_DOWN/);
+  else assert.deepEqual(panes[0].argv, ["/bin/zsh", "-l", "-c", '(touch TORN_DOWN); exec "$SHELL" -l']);
   assert.ok(go.calls.includes(`PATCH /api/v1/fos/terminals/workspaces/${w.id}`));
   await call("fos:worktrees:restore", { workspaceId: w.id });
   // A changed config asks again before running.

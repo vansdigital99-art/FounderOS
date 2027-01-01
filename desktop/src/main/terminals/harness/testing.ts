@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { HarnessPolicy } from "./policy";
+import { WIN } from "../../win32/testing";
 
 /** Stand-in names for S's list in T's own tests; the real list is S's bypass-flags.ts. */
 export const FAKE_BYPASS = ["--fake-loosen", "--fake-skip-checks"];
@@ -16,6 +17,8 @@ export function fakePolicy(over: Partial<HarnessPolicy> = {}): HarnessPolicy {
     isBypassFlag: fakeIsBypassFlag,
     resolveBinary: (command) => {
       const real = path.isAbsolute(command) ? fs.realpathSync(command) : command;
+      // Windows runs a script through its program, as it does an npm .cmd.
+      if (WIN && path.basename(real) === "fake-harness") return { ok: true, realpath: real, run: { file: process.execPath, prefix: [real] } };
       return path.isAbsolute(real) ? { ok: true, realpath: real } : { ok: false, reason: `${command} isn't installed` };
     },
     checkCwd: (cwd) => ({ ok: true, realpath: fs.realpathSync(cwd) }),

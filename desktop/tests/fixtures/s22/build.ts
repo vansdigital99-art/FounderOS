@@ -26,6 +26,7 @@ import { DatabaseSync } from "node:sqlite";
 import { buildFixtureHome, type FixtureHome } from "../import-homes/build";
 import { BYPASS_ALIASES, BYPASS_LIST } from "../../../src/main/security/bypass-flags";
 import { NEVER_READ } from "../../../src/main/security/read-guard";
+import { parentEnv } from "../../../src/main/win32/testing";
 
 /** A concrete path for a never-read pattern: each `**` becomes `deep`, each `*` becomes `star`. */
 export function concrete(pattern: string, star: string, deep: string): string {
@@ -83,7 +84,7 @@ export function instance(pattern: string, tag: string): string {
 function git(cwd: string, home: string, ...args: string[]) {
   execFileSync("git", ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", ...args], {
     cwd,
-    env: { HOME: home, PATH: "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", GIT_CONFIG_NOSYSTEM: "1" },
+    env: { ...parentEnv(home), GIT_CONFIG_NOSYSTEM: "1" },
     stdio: "ignore",
   });
 }

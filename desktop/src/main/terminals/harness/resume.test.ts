@@ -10,6 +10,7 @@ import { SEED_PRESETS, type Preset } from "../presets";
 import { planLaunch } from "./launch";
 import { forkPlan, resumePlan } from "./resume";
 import { fakePolicy, fixtureHome } from "./testing";
+import { SHELL } from "../../win32/testing";
 
 const ID = "0190f2a4-1111-7aaa-8bbb-cccccccccccc";
 const claude = SEED_PRESETS.find((p) => p.id === "claude")!;
@@ -73,7 +74,7 @@ test("reads no harness file", async () => {
       operator: true,
       env: {},
       policy: fakePolicy({ resolveBinary: () => ({ ok: true, realpath: "/opt/fake/claude" }), checkCwd: () => ({ ok: true, realpath: root }) }),
-      loginShell: "/bin/zsh",
+      loginShell: SHELL,
       cwd: root,
       newUuid: () => ID,
     });

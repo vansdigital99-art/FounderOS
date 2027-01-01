@@ -9,6 +9,7 @@ import { SEED_PRESETS } from "../presets";
 import { createHarnessLauncher, initiatorOf } from "./launcher";
 import { GUEST_REFUSED } from "./launch";
 import { fakePolicy } from "./testing";
+import { WIN } from "../../win32/testing";
 
 function fakeEngine() {
   const status = new Set<(e: { sessionId: string; status: string; at: number }) => void>();
@@ -43,10 +44,12 @@ test("launch runs the H4 form on the engine and reports started, waiting and exi
   const r = await l.launch("w1", { term_workspace_id: "tw", preset_id: claude.id, prompt: "fix it", initiator: { kind: "owner" } });
   assert.equal(r.sessionId, "s1");
   const o = f.calls[0]!.args[0] as { shell: string; argv: string[]; harness: string; harnessSessionId: string };
-  assert.equal(o.shell, "/bin/zsh");
-  assert.deepEqual(o.argv.slice(0, 4), ["-l", "-c", '"$@"; exec "$SHELL" -l', "fos-harness"]);
+  if (!WIN) {
+    assert.equal(o.shell, "/bin/zsh");
+    assert.deepEqual(o.argv.slice(0, 4), ["-l", "-c", '"$@"; exec "$SHELL" -l', "fos-harness"]);
+  }
   assert.equal(o.harness, "claude");
-  assert.ok(o.argv.includes("fix it"));
+  assert.ok(WIN ? JSON.parse(o.argv.at(-1)!).run.args.includes("fix it") : o.argv.includes("fix it"));
   f.status("working");
   f.status("needs_attention");
   f.exit(0);

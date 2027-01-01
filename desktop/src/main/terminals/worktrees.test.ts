@@ -22,6 +22,7 @@ import {
   type FsLike,
   type WorktreeDeps,
 } from "./worktrees";
+import { SHELL } from "../win32/testing";
 
 const nodeFs: FsLike = {
   realpath: (p) => {
@@ -99,7 +100,7 @@ test("archive asks before teardown", async () => {
       opened.push(o.argv);
       return { sessionId: "tear-1" };
     },
-    shell: () => "/bin/zsh",
+    shell: () => SHELL,
   };
   const first = await archiveWorkspace({ projectId: "p", workspacePath: project, reader: fsConfigReader(project) }, runDeps);
   assert.deepEqual(first, { ok: false, needs: "approve_teardown", sha256: previewScripts(fsConfigReader(project)).sha256, commands: ["touch TORN_DOWN"] });
@@ -162,7 +163,7 @@ test("pull to local checks out the branch", async () => {
   // Into a new worktree instead: the branch, tracking the cloud's.
   const wt = await pullBranch({ projectPath: project, projectName: "Launch Site", branch: "hero-copy", into: "worktree" }, d);
   assert.deepEqual(wt, { ok: true, path: path.join(deps.root, "launch-site", "hero-copy"), branch: "hero-copy" });
-  assert.equal(fs.readFileSync(path.join(deps.root, "launch-site", "hero-copy", "hero.txt"), "utf8"), "from the cloud\n");
+  assert.equal(fs.readFileSync(path.join(deps.root, "launch-site", "hero-copy", "hero.txt"), "utf8").replace("\r\n", "\n"), "from the cloud\n");
   assert.equal((await runGit(["rev-parse", "--abbrev-ref", "@{upstream}"], { cwd: path.join(deps.root, "launch-site", "hero-copy"), home })).stdout.trim(), "origin/hero-copy");
   await g(["worktree", "remove", "--", path.join(deps.root, "launch-site", "hero-copy")], project);
   // Clean, into the checkout: a local branch that exists only fast-forwards.

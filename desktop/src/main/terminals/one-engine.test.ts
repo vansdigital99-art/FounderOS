@@ -29,7 +29,7 @@ test("only the daemon imports the PTY spawner", () => {
         .join("\n");
       return LOADS.test(code.replace(/import type[^;]+;/g, ""));
     })
-    .map((f) => path.relative(src, f));
+    .map((f) => path.relative(src, f).split(path.sep).join("/"));
   assert.deepEqual(loaders, ["main/pty-daemon/Pty/Pty.ts"]);
 });
 

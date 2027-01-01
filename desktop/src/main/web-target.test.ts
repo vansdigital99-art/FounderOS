@@ -142,7 +142,8 @@ test("checkWebServer: health, then the page", async () => {
 
 test("checkWebServer gives up after its timeout", async () => {
   const started = Date.now();
-  const hung = await checkWebServer("http://127.0.0.1:9", fakeFetch({ "/health": "hang" }).impl, 200);
+  const alive = setInterval(() => {}, 50); // the timeout alone doesn't keep node running
+  const hung = await checkWebServer("http://127.0.0.1:9", fakeFetch({ "/health": "hang" }).impl, 200).finally(() => clearInterval(alive));
   assert.equal(!hung.ok && hung.reason, "unreachable");
   assert.match(!hung.ok ? hung.error : "", /no answer within/);
   assert.ok(Date.now() - started < 2000);

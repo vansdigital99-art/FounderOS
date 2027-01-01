@@ -4,21 +4,24 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { nodeFs, resolveHarnessBinary, searchDirs, type ResolveFs, type ResolverDeps } from "./binary-resolve";
+import { openToAll, WIN } from "../win32/testing";
 
 // S-H-07 (S §3 H5): a harness binary planted in a worktree's
 // node_modules/.bin, in a relative PATH entry, in a world-writable folder or
 // behind a link into a checkout is skipped; a changed realpath returns
 // needs_confirm. Real files in a temp folder; nothing outside it is touched.
 
-const uid = process.getuid!();
+const uid = process.getuid?.() ?? 0;
+const EXE = WIN ? ".exe" : "";
 
 function setup() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fos-s22-bin-")));
   const mk = (rel: string, mode = 0o755) => {
-    const p = path.join(root, rel);
+    const p = path.join(root, rel + EXE);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, "#!/bin/sh\necho real\n", { mode });
-    fs.chmodSync(p, mode);
+    if (mode & 0o022) openToAll(p, mode);
+    else fs.chmodSync(p, mode);
     return p;
   };
   const dir = (rel: string, mode = 0o755) => {
@@ -75,14 +78,14 @@ test("a relative PATH entry is dropped", () => {
   } finally {
     process.chdir(prev);
   }
-  assert.deepEqual(searchDirs(["/a", "a", "/a/", "/b", "./x"]), { use: ["/a", "/b"], relative: ["a", "./x"] });
+  assert.deepEqual(searchDirs(["/a", "a", "/a/", "/b", "./x"]), { use: [path.resolve("/a"), path.resolve("/b")], relative: ["a", "./x"] });
 });
 
 test("a binary in a world-writable folder, or writable by group or others, is skipped", () => {
   const s = setup();
   const open = s.dir("tmp-open", 0o777);
   s.mk("tmp-open/claude");
-  fs.chmodSync(open, 0o777);
+  openToAll(open, 0o777);
   const r = resolveHarnessBinary("claude", { cwd: s.wt }, deps({ dirs: [open], roots: [s.worktrees] }));
   assert.equal(r.ok, false);
   assert.ok(!r.ok && r.skipped?.some((k) => k.why === "dir_writable_by_others"));
@@ -97,14 +100,14 @@ test("a binary in a world-writable folder, or writable by group or others, is sk
 test("a link in a good folder that resolves into a checkout is skipped", () => {
   const s = setup();
   const target = s.mk("home/FounderOS/worktrees/app/feature/evil");
-  fs.symlinkSync(target, path.join(s.brew, "claude"));
+  fs.symlinkSync(target, path.join(s.brew, `claude${EXE}`));
   const r = resolveHarnessBinary("claude", { cwd: s.project }, deps({ dirs: [s.brew], roots: [s.worktrees] }));
   assert.equal(r.ok, false);
   assert.ok(!r.ok && r.skipped?.some((k) => k.why === "inside_workspace"));
   // A link out of the folder to an ordinary install is fine, and its realpath is what's shown.
   const cask = s.mk("opt/homebrew/Caskroom/claude/1.0/claude");
-  fs.rmSync(path.join(s.brew, "claude"));
-  fs.symlinkSync(cask, path.join(s.brew, "claude"));
+  fs.rmSync(path.join(s.brew, `claude${EXE}`));
+  fs.symlinkSync(cask, path.join(s.brew, `claude${EXE}`));
   const ok = resolveHarnessBinary("claude", { cwd: s.project }, deps({ dirs: [s.brew], roots: [s.worktrees] }));
   assert.equal(ok.ok && ok.realpath, cask);
 });
@@ -138,7 +141,7 @@ test("a binary owned by another user is skipped (fake stat)", () => {
   const f: ResolveFs = {
     ...nodeFs,
     realpath: (p) => p,
-    stat: (p) => (p.endsWith("/claude") ? { uid: uid + 1, mode: 0o100755, isFile: true, isDir: false, size: 1 } : { uid, mode: 0o40755, isFile: false, isDir: true, size: 0 }),
+    stat: (p) => (path.basename(p) === `claude${EXE}` ? { uid: uid + 1, mode: 0o100755, isFile: true, isDir: false, size: 1 } : { uid, mode: 0o40755, isFile: false, isDir: true, size: 0 }),
     executable: () => true,
     sha256: () => "0".repeat(64),
   };

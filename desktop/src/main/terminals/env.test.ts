@@ -34,7 +34,7 @@ const parent = {
 };
 
 test("base is the allowlist", () => {
-  const env = buildSessionEnv({ parent, shell: "/bin/zsh" });
+  const env = buildSessionEnv({ platform: "darwin", parent, shell: "/bin/zsh" });
   const names = Object.keys(env).sort();
   for (const n of names) {
     assert.ok((BASE_ALLOWLIST as readonly string[]).includes(n) || n.startsWith("LC_"), `${n} is not on the allowlist`);

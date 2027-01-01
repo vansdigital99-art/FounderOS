@@ -17,6 +17,7 @@ import {
   type Places,
 } from "./harness-policy";
 import { BYPASS_LIST } from "./bypass-flags";
+import { APP_DATA, SHELL, WIN } from "../win32/testing";
 
 // S-H-03 (H2), S-H-05 and the policy T's launcher calls. A fixture home in a
 // temp folder; the owner's real home is never used.
@@ -35,9 +36,9 @@ function fixture() {
   const unregistered = d("code/other");
   d("FounderOS/run");
   d(".ssh");
-  d("Library/Application Support");
+  d(`${APP_DATA}/Application Support`);
   const etcLink = path.join(home, "code", "etc-link");
-  fs.symlinkSync("/etc", etcLink);
+  fs.symlinkSync(WIN ? "C:\\Windows" : "/etc", etcLink);
   const outLink = path.join(project, "escape");
   fs.symlinkSync(root, outLink);
   const runLink = path.join(project, "run-link");
@@ -53,8 +54,8 @@ test("cwd: home root, /, the run folder, ~/.ssh, ~/Library, a link to /etc and a
     ["/", "root"],
     [path.join(f.home, "FounderOS/run"), "forbidden"],
     [path.join(f.home, ".ssh"), "forbidden"],
-    [path.join(f.home, "Library"), "forbidden"],
-    [path.join(f.home, "Library/Application Support"), "forbidden"],
+    [path.join(f.home, APP_DATA), "forbidden"],
+    [path.join(f.home, `${APP_DATA}/Application Support`), "forbidden"],
     [f.etcLink, "outside_home"],
     [f.outLink, "outside_home"],
     [f.runLink, "forbidden"],
@@ -92,7 +93,7 @@ test("cwd: a registered place that is home, outside home or forbidden registers 
 test("shell cwd (the daemon's plain open): home and its folders pass; the forbidden folders and outside home don't", () => {
   const f = fixture();
   for (const ok of [f.home, f.project, f.unregistered]) assert.equal(checkShellCwd(ok, { home: f.home }).ok, true, ok);
-  for (const no of ["/", f.etcLink, path.join(f.home, ".ssh"), path.join(f.home, "Library"), path.join(f.home, "FounderOS/run"), f.runLink]) {
+  for (const no of ["/", f.etcLink, path.join(f.home, ".ssh"), path.join(f.home, APP_DATA), path.join(f.home, "FounderOS/run"), f.runLink]) {
     assert.equal(checkShellCwd(no, { home: f.home }).ok, false, no);
   }
 });
@@ -144,22 +145,25 @@ test("a prompt starting with a dash is refused unless the preset ends its prompt
   assert.ok(!unsafe.includes("codex"));
 });
 
+// Windows starts what PATHEXT names; a script needs its program in front.
+const HARNESS = WIN ? "fake-harness.exe" : "fake-harness";
 test("createHarnessPolicy is T's HarnessPolicy: planLaunch refuses a bad cwd, a bypass preset and a planted binary, and plans a good launch", async () => {
   const f = fixture();
   const bin = path.join(f.home, ".local", "bin");
   fs.mkdirSync(bin, { recursive: true });
-  const real = path.join(bin, "fake-harness");
+  const real = path.join(bin, HARNESS);
   fs.writeFileSync(real, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const planted = path.join(f.wt, "node_modules", ".bin");
   fs.mkdirSync(planted, { recursive: true });
-  fs.writeFileSync(path.join(planted, "fake-harness"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(planted, HARNESS), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const policy = createHarnessPolicy({ home: f.home, pathDirs: () => [planted, "node_modules/.bin", bin], places: () => f.places });
-  const preset = { id: "x", label: "X", command: "fake-harness", args: [], prompt_transport: "argument" as const, prompt_args: ["--"] };
-  const deps = (cwd: string) => ({ operator: true, env: {}, policy, loginShell: "/bin/zsh", cwd, newUuid: () => "00000000-0000-4000-8000-000000000000" });
+  const preset = { id: "x", label: "X", command: HARNESS, args: [], prompt_transport: "argument" as const, prompt_args: ["--"] };
+  const deps = (cwd: string) => ({ operator: true, env: {}, policy, loginShell: SHELL, cwd, newUuid: () => "00000000-0000-4000-8000-000000000000" });
   const good = await planLaunch({ workspaceId: "w", presetId: "x", prompt: "$(touch MARKER)" }, preset, deps(f.wt));
   assert.equal(good.ok, true);
   assert.equal(good.ok && good.plan.binary, real);
-  assert.deepEqual(good.ok && good.plan.argv.slice(-3), [real, "--", "$(touch MARKER)"]);
+  if (WIN) assert.deepEqual(JSON.parse((good.ok && good.plan.argv.at(-1)) || "{}").run, { file: real, args: ["--", "$(touch MARKER)"] });
+  else assert.deepEqual(good.ok && good.plan.argv.slice(-3), [real, "--", "$(touch MARKER)"]);
   const home = await planLaunch({ workspaceId: "w", presetId: "x" }, preset, deps(f.home));
   assert.equal(!home.ok && home.code, "cwd");
   const loose = await planLaunch({ workspaceId: "w", presetId: "x" }, { ...preset, args: [BYPASS_LIST[1]] }, deps(f.wt));

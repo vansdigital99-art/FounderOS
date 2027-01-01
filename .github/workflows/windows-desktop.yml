@@ -185,7 +185,14 @@ jobs:
         if: always()
         working-directory: desktop
         timeout-minutes: 20
-        run: npx tsx --test --test-timeout=120000 --test-force-exit "src/**/*.test.ts" "tests/**/*.test.ts"
+        shell: bash
+        # The profile's own folder, under its long name: fixtures compare paths
+        # and the resolver refuses a folder everyone can write to.
+        run: |
+          (cd backend-go && go build -o "$RUNNER_TEMP/fos-ps.exe" ./cmd/fos-ps)
+          export FOS_TEST_PS="$(cygpath -w "$RUNNER_TEMP/fos-ps.exe")"
+          export TEMP="$(cygpath -lw "$LOCALAPPDATA/Temp")"; export TMP="$TEMP"
+          npx tsx --test --test-timeout=120000 --test-force-exit "src/**/*.test.ts" "tests/**/*.test.ts"
       - name: Go terminal and studio tests
         if: always()
         working-directory: desktop/backend-go

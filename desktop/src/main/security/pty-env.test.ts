@@ -94,7 +94,7 @@ test("40 secret-shaped names in the parent: none reaches the session env", () =>
 });
 
 test("allowlisted names pass, with TERM, COLORTERM, SHELL and PATH set by the module", () => {
-  const env = buildSessionEnv({ parent: parent(), shell: "/bin/bash" });
+  const env = buildSessionEnv({ platform: "darwin", parent: parent(), shell: "/bin/bash" });
   for (const n of ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SSH_AUTH_SOCK", "__CF_USER_TEXT_ENCODING"]) {
     assert.equal(env[n], parent()[n], n);
   }
@@ -106,7 +106,7 @@ test("allowlisted names pass, with TERM, COLORTERM, SHELL and PATH set by the mo
 
 test("only allowlisted, LC_* and workspace names come out", () => {
   const allowed = new Set<string>([...BASE_ALLOWLIST, ...WORKSPACE_VARS, "ORCA_ROOT_PATH", "ORCA_WORKTREE_PATH"]);
-  const env = buildSessionEnv({
+  const env = buildSessionEnv({ platform: "darwin",
     parent: parent(),
     shell: "/bin/zsh",
     workspace: { rootPath: "/Users/owner/code/app", name: "app", path: "/Users/owner/FounderOS/worktrees/app/x", orca: true },
@@ -150,6 +150,6 @@ test("values carrying NUL are dropped; nothing in the result carries NUL", () =>
 test("PATH has no relative entry, even when the parent's has one", () => {
   const p = parent();
   p.PATH = `node_modules/.bin:.:/usr/bin::bin:${p.PATH}`;
-  const env = buildSessionEnv({ parent: p, shell: "/bin/zsh" });
+  const env = buildSessionEnv({ platform: "darwin", parent: p, shell: "/bin/zsh" });
   for (const d of env.PATH.split(":")) assert.ok(path.isAbsolute(d), `relative PATH entry ${JSON.stringify(d)}`);
 });

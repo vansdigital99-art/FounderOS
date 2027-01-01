@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { writeNeverReadFiles } from "../s22/build";
+import { parentEnv } from "../../../src/main/win32/testing";
 
 export interface FixtureHome {
   root: string; // holds home/ and outside/
@@ -30,7 +31,7 @@ export interface FixtureHome {
 function git(cwd: string, home: string, ...args: string[]) {
   execFileSync("git", ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", ...args], {
     cwd,
-    env: { HOME: home, PATH: "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", GIT_CONFIG_NOSYSTEM: "1" },
+    env: { ...parentEnv(home), GIT_CONFIG_NOSYSTEM: "1" },
     stdio: "ignore",
   });
 }
