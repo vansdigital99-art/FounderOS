@@ -192,6 +192,43 @@ jobs:
 
   # The installer, from the three staged parts. 1.0.x is the version in
   # package.json; the second one exists only to test an upgrade.
+  # The server's own tests, module by module, on Windows and on the Postgres
+  # the app ships. Its report is what the status matrix's module rows cite.
+  server:
+    needs: postgres
+    runs-on: windows-latest
+    concurrency:
+      group: win-server-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/backend-go/go.mod
+          cache-dependency-path: desktop/backend-go/go.sum
+      - uses: actions/download-artifact@v4
+        with: { name: win-postgres, path: desktop/resources/postgres }
+      - name: Start the bundled Postgres
+        run: |
+          PG="$PWD/desktop/resources/postgres/win32-x64/bin"
+          "$PG/initdb.exe" -D "$RUNNER_TEMP/pg" -U postgres -A trust -E UTF8 --locale=C >/dev/null
+          "$PG/pg_ctl.exe" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o "-p 25432 -c listen_addresses=127.0.0.1 -c max_connections=400 -c fsync=off" -w start
+      - name: Server module tests
+        working-directory: desktop/backend-go
+        run: |
+          go test -json -count=1 -p 4 -timeout 25m ./internal/founderos/... > "$RUNNER_TEMP/server-tests.json" || code=$?
+          node ../scripts/go-test-report.mjs "$RUNNER_TEMP/server-tests.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit ${code:-0}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-server-tests
+          path: |
+            ${{ runner.temp }}/server-tests.json
+            ${{ runner.temp }}/pg.log
+          retention-days: 14
+
   package:
     needs: [engine, postgres, app]
     runs-on: windows-latest
