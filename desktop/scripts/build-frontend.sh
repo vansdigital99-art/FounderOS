@@ -22,6 +22,11 @@ if [ ! -d node_modules ]; then
   npm ci
 fi
 
+# The web app's type check reads the contract's conformance sources, which
+# have dependencies of their own.
+CONFORMANCE="$WEB_DIR/../contracts/conformance"
+[ -d "$CONFORMANCE/node_modules" ] || (cd "$CONFORMANCE" && npm ci)
+
 # FOS_WEB_DIST (which forge.config.ts also reads) builds elsewhere than
 # web/dist, so packaging never rewrites the build a running `make fos-app`
 # serves (W02-22).

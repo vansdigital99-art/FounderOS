@@ -35,13 +35,14 @@ jobs:
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "28"
-          elixir-version: "1.18"
+          # 1.18 can't compile the engine's regex attributes on OTP 28.
+          elixir-version: "1.19.5"
       # The staged release, keyed by everything it is built from.
       - id: staged
         uses: actions/cache@v4
         with:
           path: desktop/resources/engine
-          key: win-engine-${{ hashFiles('optimal-engine/mix.exs', 'optimal-engine/mix.lock', 'optimal-engine/lib/**', 'optimal-engine/priv/**', 'optimal-engine/config/**', 'optimal-engine/rel/**', 'desktop/scripts/stage-engine.sh', 'desktop/scripts/copy-tree.sh') }}
+          key: win-engine-ex119-${{ hashFiles('optimal-engine/mix.exs', 'optimal-engine/mix.lock', 'optimal-engine/lib/**', 'optimal-engine/priv/**', 'optimal-engine/config/**', 'optimal-engine/rel/**', 'desktop/scripts/stage-engine.sh', 'desktop/scripts/copy-tree.sh') }}
       # RocksDB takes the better part of an hour to compile: keep deps + _build.
       - id: native
         if: steps.staged.outputs.cache-hit != 'true'
@@ -50,7 +51,7 @@ jobs:
           path: |
             optimal-engine/deps
             optimal-engine/_build/prod/lib
-          key: win-engine-deps-otp28-${{ hashFiles('optimal-engine/mix.lock') }}
+          key: win-engine-deps-otp28-ex119-${{ hashFiles('optimal-engine/mix.lock') }}
       - name: Compile dependencies
         if: steps.staged.outputs.cache-hit != 'true' && steps.native.outputs.cache-hit != 'true'
         working-directory: desktop
@@ -66,7 +67,7 @@ jobs:
           path: |
             optimal-engine/deps
             optimal-engine/_build/prod/lib
-          key: win-engine-deps-otp28-${{ hashFiles('optimal-engine/mix.lock') }}
+          key: win-engine-deps-otp28-ex119-${{ hashFiles('optimal-engine/mix.lock') }}
       - name: Build and stage the release
         if: steps.staged.outputs.cache-hit != 'true'
         working-directory: desktop
