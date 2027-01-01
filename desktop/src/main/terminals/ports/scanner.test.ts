@@ -9,8 +9,11 @@ import { buildProcessTrees, parseLsof, parsePortsJson, parseProcessTable, PortPo
 
 async function listenerChild(): Promise<{ child: ChildProcess; port: number }> {
   // A shell-like parent with a node child that listens on an ephemeral port.
-  const child = spawn("/bin/sh", ["-c", `${JSON.stringify(process.execPath)} -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port)})"`], {
-    stdio: ["ignore", "pipe", "ignore"],
+  // The child leaves with its stdin, so ending the parent leaves no orphan
+  // holding this test's output open.
+  const listen = "process.stdin.on('end',()=>process.exit()).resume();const s=require('net').createServer().listen(0,'127.0.0.1',()=>console.log(s.address().port))";
+  const child = spawn(process.execPath, ["-e", "require('child_process').spawn(process.execPath,['-e',process.argv[1]],{stdio:'inherit'})", listen], {
+    stdio: ["pipe", "pipe", "ignore"],
   });
   const port = await new Promise<number>((resolve) => child.stdout!.once("data", (b) => resolve(Number(String(b).trim()))));
   return { child, port };
@@ -26,6 +29,7 @@ test("finds a listener in the tree", async () => {
     assert.equal(p.workspaceId, "w1");
     assert.equal(p.address, "127.0.0.1");
   } finally {
+    child.stdin!.end();
     child.kill("SIGKILL");
   }
 });
@@ -44,6 +48,7 @@ test("ignores listeners outside the tree", async () => {
     const fake = ["COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME", `node 4242 me 23u IPv4 0x1 0t0 TCP 127.0.0.1:${mine} (LISTEN)`].join("\n");
     assert.deepEqual(parseLsof(fake, new Set([1])), []);
   } finally {
+    child.stdin!.end();
     child.kill("SIGKILL");
     srv.close();
   }
