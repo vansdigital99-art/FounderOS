@@ -43,6 +43,7 @@ async function setup(config?: Record<string, unknown>): Promise<{ home: string; 
   fs.mkdirSync(project, { recursive: true });
   const g = (args: string[]) => runGit(args, { cwd: project, home });
   assert.equal((await g(["init", "-q", "-b", "main"])).code, 0);
+  assert.equal((await g(["config", "core.autocrlf", "false"])).code, 0);
   if (config) {
     fs.mkdirSync(path.join(project, ".paradev"));
     fs.writeFileSync(path.join(project, ".paradev", "config.json"), JSON.stringify(config));

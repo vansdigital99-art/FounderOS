@@ -14,7 +14,7 @@ import { GUEST_REFUSED, H4_NAME, H4_SCRIPT, harnessesEnabled, planLaunch, type P
 import { POLICY_MISSING } from "./policy";
 import { fakeHarness, fakePolicy, fixtureHome, HOSTILE_PROMPTS } from "./testing";
 import { PANE_HOST_SCRIPT } from "../../win32/pane-host";
-import { parentEnv, PROGRAM, SHELL, WIN } from "../../win32/testing";
+import { harnessArgs, parentEnv, PROGRAM, SHELL, WIN } from "../../win32/testing";
 
 let n = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -173,5 +173,5 @@ test("a claude-style seed passes its session id at launch", async () => {
   const r = await planLaunch({ workspaceId: "w", presetId: "claude", prompt: "fix it" }, claude, deps);
   assert.ok(r.ok);
   assert.ok(r.plan.harnessSessionId);
-  assert.deepEqual(r.plan.argv.slice(5), ["--session-id", r.plan.harnessSessionId, "fix it"]);
+  assert.deepEqual(harnessArgs(r.plan.argv, 5), ["--session-id", r.plan.harnessSessionId, "fix it"]);
 });

@@ -30,7 +30,8 @@ test("host.db", async () => {
     projects: 3, // launch, old (deleted), elsewhere (outside home); the Sessions holder isn't counted
     workspaces: 5, // hero, main, old (archived), gone (missing), the session
     presets: 2,
-    skipped: ["archived", "bypass_flag", "deleted", "not_git", "outside_home"],
+    // The fixture's CLI is a shell script, which Windows can't start.
+    skipped: ["archived", "bypass_flag", ...(process.platform === "win32" ? ["cli_unavailable"] : []), "deleted", "not_git", "outside_home"],
   });
   const launch = p.records.projects.find((r) => r.source_id === "proj_launch");
   assert.deepEqual(

@@ -47,16 +47,16 @@ export function terminalPath(basePath = process.env.PATH || "", platform: string
     "/bin",
     "/usr/sbin",
     "/sbin",
-    path.join(home, ".local", "bin"),
-    path.join(home, ".npm-global", "bin"),
-    path.join(home, ".bun", "bin"),
-    path.join(home, ".deno", "bin"),
-    path.join(home, ".cargo", "bin"),
+    path.posix.join(home, ".local", "bin"),
+    path.posix.join(home, ".npm-global", "bin"),
+    path.posix.join(home, ".bun", "bin"),
+    path.posix.join(home, ".deno", "bin"),
+    path.posix.join(home, ".cargo", "bin"),
   ].filter(Boolean);
 
-  return Array.from(new Set(dirs.join(path.delimiter).split(path.delimiter)))
+  return Array.from(new Set(dirs.join(":").split(":")))
     .filter(Boolean)
-    .join(path.delimiter);
+    .join(":");
 }
 
 export function resolveDefaultShell(): string {

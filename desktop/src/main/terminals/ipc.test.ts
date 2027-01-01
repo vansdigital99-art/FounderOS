@@ -4,6 +4,8 @@
 // registry still equals window.fos (registry.test.ts).
 
 import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { createTrustedIpc, REFUSED_SENDER, type DesktopSender, type SenderEventLike } from "../ipc/sender";
 import { FOS_INVOKE_CHANNELS } from "../ipc/registry";
@@ -66,8 +68,8 @@ function setup(o: { operator?: boolean; desktopWc?: ReturnType<typeof wc> } = {}
       operatorCalls++;
       return o.operator !== false;
     },
-    home: () => "/tmp",
-    defaultCwd: async () => "/tmp",
+    home: () => HOME,
+    defaultCwd: async () => HOME,
     loginShell: () => "/bin/zsh",
     env: {},
     policy: () => fakePolicy(),
@@ -77,6 +79,7 @@ function setup(o: { operator?: boolean; desktopWc?: ReturnType<typeof wc> } = {}
   return { handlers, calls, operatorCalls: () => operatorCalls };
 }
 
+const HOME = process.platform === "win32" ? os.tmpdir() : "/tmp";
 const ID = "00000000-0000-4000-8000-000000000001";
 const ARGS: Record<string, unknown> = {
   "fos:term:open": { cols: 80, rows: 24 },
@@ -150,7 +153,7 @@ test("an operator window gets a session; no shell or env from the page is used",
   assert.equal(r.sessionId, ID);
   assert.deepEqual(calls, ["open"]);
   // A cwd outside home is refused.
-  await assert.rejects(async () => handlers.get("fos:term:open")!(from(page), { cols: 80, rows: 24, cwd: "/etc" }), /inside your home folder/);
+  await assert.rejects(async () => handlers.get("fos:term:open")!(from(page), { cols: 80, rows: 24, cwd: path.dirname(HOME) }), /inside your home folder/);
   // A session id that isn't a uuid is refused before the engine.
   await assert.rejects(async () => handlers.get("fos:term:input")!(from(page), { id: "../x", data: "a" }), /isn't running/);
   await assert.rejects(async () => handlers.get("fos:term:input")!(from(page), { id: ID, data: "x".repeat(64 * 1024 + 1) }), /64 KB/);

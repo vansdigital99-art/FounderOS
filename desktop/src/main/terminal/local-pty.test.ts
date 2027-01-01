@@ -136,7 +136,7 @@ test("ignores renderer shell", async () => {
   const s = setup();
   await s.call("fos:local-pty:create", eventFrom(wc(`${WEB}/`)), { cols: 80, rows: 24, shell: "/usr/bin/python3" });
   assert.equal(s.spawns[0].shell, "/bin/zsh");
-  assert.deepEqual(s.spawns[0].args, [process.platform === "win32" ? "--login" : "-l"]);
+  assert.deepEqual(s.spawns[0].args, process.platform === "win32" ? ["--login", "-i"] : ["-l"]);
   // The login shell is used only when /etc/shells lists it and it is on the allowlist.
   const etc = "/bin/bash\n/bin/zsh\n/opt/homebrew/bin/fish\n/usr/local/bin/xonsh\n";
   const exists = () => true;

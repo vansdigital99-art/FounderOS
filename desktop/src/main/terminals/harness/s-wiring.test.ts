@@ -17,7 +17,7 @@ import { planLaunch, refusalReason } from "./launch";
 import { createHarnessLauncher, NEEDS_OWNER_PIN } from "./launcher";
 import type { BinaryResolution, HarnessAudit, HarnessAuditEvent, HarnessPolicy } from "./policy";
 import { fakePolicy } from "./testing";
-import { APP_DATA, PROGRAM, SHELL } from "../../win32/testing";
+import { APP_DATA, harnessArgs, PROGRAM, SHELL } from "../../win32/testing";
 
 const WEB = "http://127.0.0.1:5300";
 const SID = "00000000-0000-4000-8000-000000000001";
@@ -37,7 +37,7 @@ test("a dash-led prompt is refused unless the preset's prompt args end with --",
     // After "--" it is plain text, passed as one argument.
     const ok = await planLaunch({ workspaceId: "w", presetId: "fake", prompt }, preset({ prompt_args: ["--"] }), { ...base, policy: fakePolicy() });
     assert.ok(ok.ok);
-    assert.deepEqual(ok.ok ? ok.plan.argv.slice(-2) : [], ["--", prompt]);
+    assert.deepEqual(ok.ok ? harnessArgs(ok.plan.argv, -2) : [], ["--", prompt]);
   }
   // A word-led prompt and the stdin transport are untouched.
   assert.ok((await planLaunch({ workspaceId: "w", presetId: "fake", prompt: "fix -x" }, preset(), { ...base, policy: fakePolicy() })).ok);

@@ -158,7 +158,7 @@ export function buildS22Home(): S22Home {
   }
   const fsmon = path.join(hostile, ".git", "fsmon.sh");
   fs.writeFileSync(fsmon, payload, { mode: 0o755 });
-  fs.appendFileSync(path.join(hostile, ".git", "config"), `[core]\n\tfsmonitor = ${fsmon}\n\thooksPath = .git/hooks\n`);
+  fs.appendFileSync(path.join(hostile, ".git", "config"), `[core]\n\tfsmonitor = ${fsmon.replaceAll("\\", "/")}\n\thooksPath = .git/hooks\n`);
   const wt = path.join(home, "conductor", "workspaces", "hostile", "branch-a");
   fs.mkdirSync(path.dirname(wt), { recursive: true });
   git(hostile, home, "worktree", "add", "-q", "-b", "branch-a", wt);

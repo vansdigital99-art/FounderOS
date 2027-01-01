@@ -93,6 +93,7 @@ test("a removed row is registered again; no encryption drops the token; signed o
   // A store file others can read is ignored.
   const { dir, store: s2 } = tempStore();
   s2.set(WS, { machineId: MAC });
+  if (process.platform === "win32") return; // no mode bits there; the profile folder's ACL does this
   fs.chmodSync(path.join(dir, "machines.json"), 0o644);
   assert.equal(s2.get(WS), null);
 });

@@ -23,6 +23,11 @@ export function parentEnv(home: string): Record<string, string> {
   return WIN ? { ...(process.env as Record<string, string>), HOME: home } : { PATH: "/usr/bin:/bin", HOME: home };
 }
 
+/** The harness's own arguments, after what starts it in a pane. */
+export function harnessArgs(argv: string[], from: number): string[] {
+  return WIN ? (JSON.parse(argv.at(-1)!) as { run: { args: string[] } }).run.args : argv.slice(from);
+}
+
 /** Mode bits; Windows has none, the profile folder's own ACL does this job. */
 export function assertMode(p: string, mode: number): void {
   if (!WIN) assert.equal(fs.statSync(p).mode & 0o777, mode, path.basename(p));
