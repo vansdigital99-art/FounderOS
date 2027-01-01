@@ -39,6 +39,7 @@ import { registerWorkspacesIpc } from "./workspaces-ipc";
 import { execMinimal } from "./importer/exec";
 import type { ReadGuard } from "./importer/guard";
 import { importSources, registerImportIpc } from "./importer/ipc";
+import { realPath } from "../win32/real-path";
 
 declare const __FOS_PTY_DAEMON_SHA256__: string | null | undefined;
 
@@ -172,7 +173,7 @@ export function setupTerminals(opts: {
   const fsLike = {
     realpath: (p: string) => {
       try {
-        return fs.realpathSync(p);
+        return realPath(p);
       } catch {
         return null;
       }
@@ -189,7 +190,7 @@ export function setupTerminals(opts: {
   let audit: HarnessAudit | null = null;
   let reportOpened: (sessionId: string, workspace: string | null, o: { title: string; termWorkspaceId: string | null; harnessSessionId: string | null }) => void = () => {};
   let refreshPlaces: (workspace: string | null) => Promise<void> = async () => {
-    places.worktreesRoot = worktreesRoot(process.env, fs.realpathSync(os.homedir()), fsLike);
+    places.worktreesRoot = worktreesRoot(process.env, realPath(os.homedir()), fsLike);
   };
   const term = registerTermIpc(ipc, {
     engine,
@@ -281,7 +282,7 @@ export function setupTerminals(opts: {
     fs: {
       realpath: (p) => {
         try {
-          return fs.realpathSync(p);
+          return realPath(p);
         } catch {
           return null;
         }
@@ -290,7 +291,7 @@ export function setupTerminals(opts: {
       mkdirp: (p) => fs.mkdirSync(p, { recursive: true }),
       list: (d) => fs.readdirSync(d),
     },
-    home: () => fs.realpathSync(os.homedir()),
+    home: () => realPath(os.homedir()),
     env: process.env,
     // scriptProgram's argv starts with the shell itself (S-I-09 found it ran
     // as the login shell's script file, so an approved script never ran).
@@ -307,7 +308,7 @@ export function setupTerminals(opts: {
     guard: opts.importGuard ?? (() => null),
     isBypassFlag: opts.isBypassFlag ?? (() => null),
     machineId,
-    home: () => fs.realpathSync(os.homedir()),
+    home: () => realPath(os.homedir()),
     git: runGit,
     exec: execMinimal(os.homedir()),
     sources: () => importSources(process.env.FOS_IMPORT_SOURCES),
@@ -322,7 +323,7 @@ export function setupTerminals(opts: {
   // Registered places for S's cwd rule: the worktrees root and this Mac's
   // project checkouts (Go returns their paths to this Mac's operator only).
   refreshPlaces = async (workspace) => {
-    places.worktreesRoot = worktreesRoot(process.env, fs.realpathSync(os.homedir()), fsLike);
+    places.worktreesRoot = worktreesRoot(process.env, realPath(os.homedir()), fsLike);
     if (!workspace) return;
     const r = await termApi(workspace, "GET", "/api/v1/fos/terminals/projects").catch(() => null);
     const rows = Array.isArray(r?.json) ? (r!.json as { repo_path?: unknown }[]) : [];

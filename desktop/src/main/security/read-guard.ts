@@ -27,6 +27,7 @@ import { GuardRefused, type GuardEntry, type GuardRefusal, type GuardSource, typ
 import { FIXED_STATEMENTS } from "../terminals/importer/sql";
 import allowJson from "./import-allow.json";
 import neverJson from "./never-read.json";
+import { realPath } from "../win32/real-path";
 
 export interface NeverRead {
   files: string[];
@@ -121,7 +122,7 @@ function inside(p: string, root: string): boolean {
 
 /** S's read guard for one home (the realpath of the owner's home, or a fixture's). */
 export function createReadGuard(opts: GuardOptions): S22ReadGuard {
-  const home = fs.realpathSync(opts.home);
+  const home = realPath(opts.home);
   const allow = opts.allow ?? IMPORT_ALLOW;
   const never = opts.never ?? NEVER_READ;
   const audit: GuardAudit = { opens: [], listed: [], refused: [] };
@@ -129,7 +130,7 @@ export function createReadGuard(opts: GuardOptions): S22ReadGuard {
   const real = (p: string): string | null => {
     if (typeof p !== "string" || !path.isAbsolute(p) || p.includes("\0")) return null;
     try {
-      return fs.realpathSync(p);
+      return realPath(p);
     } catch {
       return null;
     }

@@ -20,6 +20,7 @@ import path from "node:path";
 import type { HarnessPolicy } from "../terminals/harness/policy";
 import { isBypassFlag } from "./bypass-flags";
 import { resolveHarnessBinary, type ResolveFs, type Resolved } from "./binary-resolve";
+import { realPath } from "../win32/real-path";
 
 /** Folders under home no terminal starts in (relative to home; "" is home itself, harness only). */
 // AppData is where Windows keeps what a Mac keeps in Library.
@@ -45,9 +46,7 @@ function inside(p: string, root: string): boolean {
 
 const real = (p: string): string | null => {
   try {
-    // .native gives the disk's own spelling on Windows, where case and short
-    // names would otherwise make one folder look like two.
-    return process.platform === "win32" ? fs.realpathSync.native(p) : fs.realpathSync(p);
+    return realPath(p);
   } catch {
     return null;
   }

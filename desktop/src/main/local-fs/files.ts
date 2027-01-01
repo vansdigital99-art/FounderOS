@@ -17,6 +17,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { FosLocalFsEntry, FosLocalFsRead, FosLocalFsWrite } from "../../preload/fos-types";
+import { realPath } from "../win32/real-path";
 
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 const MAX_LIST = 2000;
@@ -31,7 +32,7 @@ export function etagOf(bytes: Buffer): string {
 
 function realRoot(root: string): string {
   try {
-    return fs.realpathSync(root);
+    return realPath(root);
   } catch {
     throw new LocalFsRefused("The editor's folder doesn't exist.");
   }
@@ -55,7 +56,7 @@ export function resolveExisting(root: string, rel: unknown): { real: string; rel
   const clean = checkRel(rel);
   let real: string;
   try {
-    real = fs.realpathSync(path.join(rootReal, clean));
+    real = realPath(path.join(rootReal, clean));
   } catch {
     throw new LocalFsRefused("That file or folder doesn't exist.");
   }
@@ -77,14 +78,14 @@ function resolveForWrite(root: string, rel: unknown): { target: string; exists: 
     st = null;
   }
   if (st) {
-    const real = fs.realpathSync(joined);
+    const real = realPath(joined);
     if (!inside(rootReal, real)) throw new LocalFsRefused(OUTSIDE);
     if (fs.statSync(real).isDirectory()) throw new LocalFsRefused("That path is a folder.");
     return { target: real, exists: true };
   }
   let parent: string;
   try {
-    parent = fs.realpathSync(path.dirname(joined));
+    parent = realPath(path.dirname(joined));
   } catch {
     throw new LocalFsRefused("The folder for that file doesn't exist.");
   }

@@ -29,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveShim, windowsCandidates, type ShimTarget } from "../win32/npm-shim";
 import { winPathCheck } from "../win32/process-table";
+import { realPath } from "../win32/real-path";
 
 export type BinaryRefusal = "not_installed" | "bad_command" | "needs_confirm";
 
@@ -61,7 +62,7 @@ function aclAnswer(p: string): { uid: number; mode: number } {
 export const nodeFs: ResolveFs = {
   realpath: (p) => {
     try {
-      return fs.realpathSync(p);
+      return realPath(p);
     } catch {
       return null;
     }

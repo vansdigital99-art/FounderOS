@@ -35,7 +35,8 @@ export function fileMachineStore(dir: string): MachineStore {
   const read = (): Record<string, MachineEntry> => {
     try {
       const st = fs.lstatSync(file);
-      if (!st.isFile() || (st.mode & 0o077) !== 0) return {};
+      // Windows has no mode bits: the profile folder's own ACL keeps others out.
+      if (!st.isFile() || (process.platform !== "win32" && (st.mode & 0o077) !== 0)) return {};
       const v = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
       if (!v || typeof v !== "object" || Array.isArray(v)) return {};
       const out: Record<string, MachineEntry> = {};

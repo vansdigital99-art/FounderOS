@@ -9,13 +9,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CONFIG_FILES, ConfigRefused, type ConfigReader } from "./resolve";
+import { realPath } from "../../win32/real-path";
 
 export const MAX_CONFIG_BYTES = 256 << 10;
 
 export function fsConfigReader(repo: string, opts: { isNeverRead?: (realPath: string) => boolean } = {}): ConfigReader {
   let root: string;
   try {
-    root = fs.realpathSync(repo);
+    root = realPath(repo);
   } catch {
     return { read: () => null };
   }
@@ -25,7 +26,7 @@ export function fsConfigReader(repo: string, opts: { isNeverRead?: (realPath: st
       const p = path.join(root, rel);
       let real: string;
       try {
-        real = fs.realpathSync(p);
+        real = realPath(p);
       } catch {
         return null; // absent (or a dangling link)
       }

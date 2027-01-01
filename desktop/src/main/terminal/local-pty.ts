@@ -31,6 +31,7 @@ import { systemWindowsShell } from "../win32/shells";
 import { ownEnvNames } from "../win32/user-env";
 import { buildSessionEnv } from "../terminals/env";
 import { NOT_OPERATOR, workspaceOf } from "../operator/operator";
+import { realPath } from "../win32/real-path";
 
 export const ALLOWED_SHELLS = ["zsh", "bash", "sh", "fish"] as const;
 export const MAX_PTYS_PER_WINDOW = 8;
@@ -106,7 +107,7 @@ export function resolveCwd(requested: unknown, home: string, fallback: string): 
 
 function safeRealpath(p: string): string | null {
   try {
-    return fs.realpathSync(p);
+    return realPath(p);
   } catch {
     return null;
   }
