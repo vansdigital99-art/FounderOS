@@ -22,7 +22,8 @@ import { isBypassFlag } from "./bypass-flags";
 import { resolveHarnessBinary, type ResolveFs, type Resolved } from "./binary-resolve";
 
 /** Folders under home no terminal starts in (relative to home; "" is home itself, harness only). */
-export const NEVER_CWD = ["FounderOS/run", ".ssh", "Library"] as const;
+// AppData is where Windows keeps what a Mac keeps in Library.
+export const NEVER_CWD: readonly string[] = ["FounderOS/run", ".ssh", process.platform === "win32" ? "AppData" : "Library"];
 
 export type CwdCheck = { ok: true; realpath: string } | { ok: false; reason: string; code: CwdRefusal };
 export type CwdRefusal = "missing" | "outside_home" | "home_itself" | "root" | "forbidden" | "not_registered" | "worktrees_root";
@@ -32,7 +33,7 @@ export const CWD_MESSAGES: Record<CwdRefusal, string> = {
   outside_home: "Agents start only in folders inside your home folder.",
   home_itself: "Agents start in a project or a workspace, never in your home folder itself.",
   root: "Agents never start at the top of the disk.",
-  forbidden: "Agents and terminals never start in FounderOS's run folder, ~/.ssh or ~/Library.",
+  forbidden: `Agents and terminals never start in FounderOS's run folder, ~/.ssh or ~/${process.platform === "win32" ? "AppData" : "Library"}.`,
   not_registered: "Agents start only in a FounderOS workspace or a project you've added or imported on this Mac.",
   worktrees_root: "Pick one workspace inside the worktrees folder, not the folder that holds them all.",
 };
@@ -44,7 +45,9 @@ function inside(p: string, root: string): boolean {
 
 const real = (p: string): string | null => {
   try {
-    return fs.realpathSync(p);
+    // .native gives the disk's own spelling on Windows, where case and short
+    // names would otherwise make one folder look like two.
+    return process.platform === "win32" ? fs.realpathSync.native(p) : fs.realpathSync(p);
   } catch {
     return null;
   }

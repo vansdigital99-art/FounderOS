@@ -155,6 +155,8 @@ function windowsSessionEnv(input: SessionEnvInput): Record<string, string> {
   env.PATH = terminalPath(dirs, "win32").split(";").filter((d) => /^([A-Za-z]:[\\/]|\\\\)/.test(d)).join(";");
   // Only a Unix shell's own programs read SHELL.
   if (programName(input.shell) === "bash") env.SHELL = input.shell;
+  // Git Bash's login profile stays in the pane's folder.
+  env.CHERE_INVOKING = "1";
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";
   return env;
