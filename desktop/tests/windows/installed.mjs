@@ -27,7 +27,7 @@ const report = path.resolve("report");
 fs.mkdirSync(report, { recursive: true });
 const installRoot = path.join(process.env.LOCALAPPDATA, "FounderOS");
 const userData = path.join(process.env.APPDATA, "FounderOS");
-const CDP = 9333;
+let CDP = 9333;
 const MARK = `fos-${Date.now()}`;
 
 const results = [];
@@ -108,10 +108,15 @@ const log = fs.createWriteStream(path.join(report, "app.log"), { flags: "a" });
 async function launch(env = {}) {
   if (ours().some((p) => p.endsWith(" FounderOS.exe"))) await quit();
   const exe = path.join(appDir(), "FounderOS.exe");
+  CDP++;
   const child = spawn(exe, [`--remote-debugging-port=${CDP}`], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.pipe(log, { end: false });
   child.stderr.pipe(log, { end: false });
-  browser = await until("the app's window", 120_000, () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`));
+  browser = await until("the app's window", 120_000, () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`)).catch((e) => {
+    console.log(ps(`Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -ge 9333 -and $_.LocalPort -le 9340 } | ForEach-Object { "port $($_.LocalPort): $($_.OwningProcess) $((Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Path)" }`));
+    console.log(fs.readFileSync(path.join(report, "app.log"), "utf8").slice(-6000));
+    throw e;
+  });
   page = await until("the web app from the app's own server", 400_000, async () => {
     const pages = browser.contexts().flatMap((c) => c.pages());
     return pages.find((p) => /^http:\/\/127\.0\.0\.1:\d+\//.test(p.url()));
