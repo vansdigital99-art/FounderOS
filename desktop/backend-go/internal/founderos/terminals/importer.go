@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 	"strings"
 	"time"
 
@@ -188,7 +187,7 @@ func (s *Service) Import(ctx context.Context, cl caller, b importBody) (ImportRe
 			if !ok {
 				return invalid(fmt.Sprintf("workspaces[%d] names a project that isn't in this import.", i))
 			}
-			name := path.Base(w.Path)
+			name := security.PathBase(w.Path)
 			if w.Branch != nil && *w.Branch != "" {
 				name = *w.Branch
 			}

@@ -38,13 +38,16 @@ func TestProjectNeedsOwnMachine(t *testing.T) {
 		t.Fatalf("machine %v", got)
 	}
 	// A relative or unclean path is refused.
-	for _, p := range []string{"app", "/Users/brody/../etc", "/Users/brody/app/", ""} {
+	for _, p := range []string{"app", `C:app`, `C:\a\..\b`, `C:/a`, `\\host\share`, "/Users/brody/../etc", "/Users/brody/app/", ""} {
 		r := e.do(e.as(e.owner).on(e.macA), http.MethodPost, api+"/projects", map[string]any{"name": "X", "repo_path": p})
 		want(t, r, http.StatusBadRequest)
 	}
 	if n := e.count(`SELECT count(*) FROM fos_term_projects WHERE workspace_id = $1`, e.ws); n != 1 {
 		t.Fatalf("%d projects", n)
-	}
+	} // A Windows machine's project, and its worktree, keep their own paths.
+	win := e.project(e.macB, "win", `C:\Users\Jo Smith\code\win`)
+	e.workspace(e.macB, win, "worktree", `C:\Users\Jo Smith\FounderOS\worktrees\win\fix`, "fix")
+
 }
 
 // T-24: repo_path is served only to the operator on the project's machine.

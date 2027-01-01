@@ -13,7 +13,6 @@ package security
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -64,7 +63,7 @@ var (
 	reHarnessID  = regexp.MustCompile(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[a-z0-9][a-z0-9_.-]{0,63})$`)
 	reUUIDOnly   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	reSHA256     = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	rePathSafe   = regexp.MustCompile(`^/[^\x00-\x1f\x7f$` + "`" + `;|&<>'"\\]*$`)
+	rePathSafe   = regexp.MustCompile(`^(/[^\x00-\x1f\x7f$` + "`" + `;|&<>'"\\]*|[A-Za-z]:\\[^\x00-\x1f\x7f$` + "`" + `;|&<>'"/]*)$`)
 	errHarnessEv = errors.New("harness event")
 )
 
@@ -83,8 +82,8 @@ func HarnessEvent(l HarnessLaunch) (Event, error) {
 	}
 	// A realpath: absolute, clean, at most 1024 bytes, no control or shell
 	// characters and no " -" (an argv would need one).
-	if l.BinaryRealpath != "" && (len(l.BinaryRealpath) > 1024 || !rePathSafe.MatchString(l.BinaryRealpath) ||
-		strings.Contains(l.BinaryRealpath, " -") || filepath.Clean(l.BinaryRealpath) != l.BinaryRealpath) {
+	if l.BinaryRealpath != "" && (!AbsPath(l.BinaryRealpath) || !rePathSafe.MatchString(l.BinaryRealpath) ||
+		strings.Contains(l.BinaryRealpath, " -")) {
 		return bad("binary_realpath")
 	}
 	if l.BinarySHA256 != "" && !reSHA256.MatchString(l.BinarySHA256) {

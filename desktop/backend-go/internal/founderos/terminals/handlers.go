@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/rhl/businessos-backend/internal/founderos/platform"
+	"github.com/rhl/businessos-backend/internal/founderos/security"
 )
 
 type handlers struct{ s *Service }
@@ -73,7 +73,7 @@ func plainText(v string, max int) bool {
 // another machine's folder, so Electron main checks home and git (T-24); the
 // server holds the shape.
 func absPath(v string) bool {
-	return len(v) >= 2 && len(v) <= 1024 && strings.HasPrefix(v, "/") && path.Clean(v) == v && !strings.ContainsAny(v, "\x00\r\n")
+	return security.AbsPath(v)
 }
 
 func optBranch(v *string) bool { return v == nil || reBranch.MatchString(*v) }

@@ -126,6 +126,9 @@ func TestHarnessPinRoutes(t *testing.T) {
 	if p := pins(e.macB); len(p) != 0 {
 		t.Fatalf("Mac B sees %v", p)
 	}
+	if d := confirm(e.macB, "codex", `C:\Users\Jo Smith\AppData\Roaming\npm\codex.cmd`); d != "confirmed" {
+		t.Fatalf("a Windows path: %s", d)
+	}
 	// Refused: a relative realpath, an unknown preset, a page, the cloud computer.
 	want(t, e.do(e.as(e.owner).on(e.macA), http.MethodPost, local+"/pins", map[string]any{"preset_id": "claude", "realpath": "bin/claude"}), http.StatusBadRequest)
 	want(t, e.do(e.as(e.owner).on(e.macA), http.MethodPost, local+"/pins", map[string]any{"preset_id": "no-such-preset", "realpath": "/usr/bin/x"}), http.StatusNotFound)
