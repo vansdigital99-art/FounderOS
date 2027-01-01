@@ -385,11 +385,13 @@ Read by Electron, from the shell that starts it.
 | `FOUNDEROS_API_URL` | `http://127.0.0.1:8801` | the API the app calls, read at start and handed to the web app as `window.fos.apiUrl`. No hosted default |
 | `FOS_WEB_PORT`, `FOS_WEB_URL` | 5300, empty | dev only: what the window loads (`FOS_WEB_URL` overrides the whole URL) |
 | `FOS_HIDE_WINDOW` | empty | `1` keeps every window hidden (tests) |
-| `FOUNDEROS_ENABLE_LOCAL_BACKEND` | empty | `1` starts the bundled Go server in the packaged app |
+| `FOUNDEROS_ENABLE_LOCAL_BACKEND` | empty | `1` starts the bundled Go server in the packaged app, `0` doesn't. The Windows app starts it unless `FOUNDEROS_API_URL` or a saved server address names another |
+| `FOS_TERMINAL_SHELL` | empty | Windows: the shell a new terminal opens, `pwsh`, `powershell`, `git-bash` or `cmd`. Without it, the one picked in File, Terminal Shell |
 | `FOUNDEROS_BUNDLED_ENGINE` | empty | `1` starts the bundled engine alone; `0` keeps it off |
 | `FOUNDEROS_UPDATE_URL` | empty | the update feed; updates are off without it |
 | `FOUNDEROS_USER_DATA_DIR`, `FOUNDEROS_HOME`, `FOUNDEROS_NO_GLOBAL_SHORTCUTS` | empty | profile and home overrides; the tests set all three |
 | `APPLE_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | empty | signing and notarization at `npm run make` |
+| `WINDOWS_CERT_FILE`, `WINDOWS_CERT_PASSWORD` | empty | Windows: the .pfx that signs the installer at `npm run make`. See PACKAGING.md, Windows |
 | `FOUNDEROS_RELEASE_OWNER`, `FOUNDEROS_RELEASE_REPO` | empty | `npm run release:upload-metadata`; no default repository |
 
 ### Tests and dev scripts
