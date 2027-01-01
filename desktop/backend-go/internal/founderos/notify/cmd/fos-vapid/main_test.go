@@ -61,7 +61,7 @@ func TestFosVapidWritesMode600NeverPrintsPrivate(t *testing.T) {
 		t.Fatal("-rotate kept or broke the keys")
 	}
 	_ = os.Chmod(file, 0o644)
-	if err := run([]string{"-env", file, "-check"}, &out); err == nil {
+	if err := run([]string{"-env", file, "-check"}, &out); err == nil && runtime.GOOS != "windows" {
 		t.Fatal("-check passed a world-readable file")
 	}
 	// A new file is created at 600.

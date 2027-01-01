@@ -12,6 +12,8 @@ defmodule Canopy.MixProject do
       test_coverage: [summary: [threshold: 67.5]],
       aliases: aliases(),
       deps: deps(),
+      # The desktop app's copy (desktop/scripts/stage-canopy.sh).
+      releases: [canopy: [include_executables_for: [:unix, :windows]]],
       listeners: [Phoenix.CodeReloader]
     ]
   end
