@@ -1,8 +1,11 @@
 #!/usr/bin/env node
-// node-pty 1.1.0 on Windows frees a finished terminal's record on a waiter
-// thread while the main thread may be adding or using one, with no lock. Under
-// load that ends the terminal service, and every terminal in it. This moves the
-// clean-up to the main thread, where all the other uses are.
+// node-pty 1.1.0 on Windows has two memory bugs. Each can end the terminal
+// service, and every terminal in it, when many terminals open and close:
+//   - closing a terminal twice, or resizing one just closed, uses a console
+//     handle that is already freed. Closing now clears the handle.
+//   - a finished terminal's record is freed on a waiter thread, with no lock,
+//     while the main thread may be using the list. It's now freed on the main
+//     thread, where all the other uses are.
 //
 //   node scripts/patch-node-pty.mjs           edits the source, for a later rebuild
 //   node scripts/patch-node-pty.mjs --build   and on Windows compiles it now
@@ -22,6 +25,13 @@ const EDITS = [
   ["    ExitEvent *exit_event = new ExitEvent;\n    // Wait for process to complete.\n    WaitForSingleObject(baton->hShell, INFINITE);\n    // Get process exit code.\n    GetExitCodeProcess(baton->hShell, (LPDWORD)(&exit_event->exit_code));\n    // Clean up handles\n    CloseHandle(baton->hShell);\n    assert(remove_pty_baton(baton->id));\n",
    "    ExitEvent *exit_event = new ExitEvent;\n    exit_event->pty_id = id;\n    exit_event->hShell = hShell;\n    // Wait for process to complete.\n    WaitForSingleObject(hShell, INFINITE);\n    // Get process exit code.\n    GetExitCodeProcess(hShell, (LPDWORD)(&exit_event->exit_code));\n"],
   ["  *th = std::thread([tsfn = std::move(tsfn), baton] {", "  *th = std::thread([tsfn = std::move(tsfn), id = baton->id, hShell = baton->hShell] {"],
+  ["  const pty_baton* handle = get_pty_baton(id);\n\n  if (handle != nullptr) {\n    HANDLE hLibrary = LoadConptyDll(info, useConptyDll);\n    bool fLoadedDll = hLibrary != nullptr;\n    if (fLoadedDll)\n    {\n      PFNRESIZEPSEUDOCONSOLE",
+   "  const pty_baton* handle = get_pty_baton(id);\n\n  if (handle != nullptr && handle->hpc != nullptr) {\n    HANDLE hLibrary = LoadConptyDll(info, useConptyDll);\n    bool fLoadedDll = hLibrary != nullptr;\n    if (fLoadedDll)\n    {\n      PFNRESIZEPSEUDOCONSOLE"],
+  ["  const pty_baton* handle = get_pty_baton(id);\n\n  if (handle != nullptr) {\n    HANDLE hLibrary = LoadConptyDll(info, useConptyDll);\n    bool fLoadedDll = hLibrary != nullptr;\n    if (fLoadedDll)\n    {\n      PFNCLEARPSEUDOCONSOLE",
+   "  const pty_baton* handle = get_pty_baton(id);\n\n  if (handle != nullptr && handle->hpc != nullptr) {\n    HANDLE hLibrary = LoadConptyDll(info, useConptyDll);\n    bool fLoadedDll = hLibrary != nullptr;\n    if (fLoadedDll)\n    {\n      PFNCLEARPSEUDOCONSOLE"],
+  ["  const pty_baton* handle = get_pty_baton(id);\n\n  if (handle != nullptr) {\n    HANDLE hLibrary = LoadConptyDll(info, useConptyDll);\n    bool fLoadedDll = hLibrary != nullptr;\n    if (fLoadedDll)\n    {\n      PFNCLOSEPSEUDOCONSOLE",
+   "  pty_baton* handle = get_pty_baton(id);\n\n  if (handle != nullptr && handle->hpc != nullptr) {\n    HANDLE hLibrary = LoadConptyDll(info, useConptyDll);\n    bool fLoadedDll = hLibrary != nullptr;\n    if (fLoadedDll)\n    {\n      PFNCLOSEPSEUDOCONSOLE"],
+  ["        pfnClosePseudoConsole(handle->hpc);", "        HPCON hpc = handle->hpc;\n        handle->hpc = nullptr;\n        pfnClosePseudoConsole(hpc);"],
 ];
 
 let code = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
