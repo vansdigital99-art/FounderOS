@@ -35,4 +35,4 @@ jobs:
           ed("src/main/win32/spawn.ts", "{ windowsHide: true, timeout: 10_000 }, () => resolve());", "{ windowsHide: true, timeout: 10_000 }, (e, so, se) => { process.stderr.write(`TASKKILL self=${process.pid} ${pid}: ${e ? e.code : 0} ${String(so).replace(/\\s+/g, ' ')} ${String(se).replace(/\\s+/g, ' ')}\\n`); resolve(); });");
           ed("src/main/terminals/harness/launch.test.ts", ".slice(-1500)", ".slice(-9000)");
           JS
-          for i in $(seq 1 24); do round after; done
+          for i in $(seq 1 60); do round after; done
