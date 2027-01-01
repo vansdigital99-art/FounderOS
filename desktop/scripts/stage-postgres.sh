@@ -61,6 +61,7 @@ mkdir -p "$DEST"
 # wxWidgets DLLs, import libraries or headers.
 copy_tree "$CACHE/pgsql" "$DEST" \
   --exclude='include/' --exclude='*.lib' --exclude='wx*.dll' --exclude='stackbuilder.exe' --exclude='*.pdb' --exclude='pgxs/'
+copy_vcruntime "$DEST/bin"
 cp "$CACHE/pgvector/LICENSE" "$DEST/pgvector.LICENSE"
 "$DEST/bin/postgres.exe" --version
 [ -f "$DEST/lib/vector.dll" ] && [ -f "$DEST/share/extension/vector.control" ] || { echo "ERROR: pgvector is missing" >&2; exit 1; }

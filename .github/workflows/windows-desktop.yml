@@ -42,8 +42,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/resources/engine
-          key: win-engine-ex119-${{ hashFiles('optimal-engine/mix.exs', 'optimal-engine/mix.lock', 'optimal-engine/lib/**', 'optimal-engine/priv/**', 'optimal-engine/config/**', 'optimal-engine/rel/**', 'desktop/scripts/stage-engine.sh', 'desktop/scripts/copy-tree.sh') }}
-      # RocksDB takes the better part of an hour to compile: keep deps + _build.
+          key: win-engine-ex119-${{ hashFiles('optimal-engine/mix.exs', 'optimal-engine/mix.lock', 'optimal-engine/lib/**', 'optimal-engine/priv/**', 'optimal-engine/config/**', 'optimal-engine/rel/**', 'desktop/scripts/stage-engine.sh', 'desktop/scripts/build-rocksdb-nif.sh', 'desktop/scripts/copy-tree.sh') }}
+      # Keep deps + _build.
       - id: native
         if: steps.staged.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
@@ -68,6 +68,22 @@ jobs:
             optimal-engine/deps
             optimal-engine/_build/prod/lib
           key: win-engine-deps-otp28-ex119-${{ hashFiles('optimal-engine/mix.lock') }}
+      # RocksDB takes the better part of an hour to compile: kept by itself.
+      - id: rocksdb
+        if: steps.staged.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: desktop/.cache/rocksdb
+          key: win-rocksdb-otp28-${{ hashFiles('optimal-engine/mix.lock', 'desktop/scripts/build-rocksdb-nif.sh') }}
+      - name: Build the RocksDB library
+        if: steps.staged.outputs.cache-hit != 'true' && steps.rocksdb.outputs.cache-hit != 'true'
+        working-directory: desktop
+        run: scripts/build-rocksdb-nif.sh
+      - if: steps.staged.outputs.cache-hit != 'true' && steps.rocksdb.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: desktop/.cache/rocksdb
+          key: win-rocksdb-otp28-${{ hashFiles('optimal-engine/mix.lock', 'desktop/scripts/build-rocksdb-nif.sh') }}
       - name: Build and stage the release
         if: steps.staged.outputs.cache-hit != 'true'
         working-directory: desktop
@@ -158,6 +174,9 @@ jobs:
           cache-dependency-path: desktop/backend-go/go.sum
       - working-directory: desktop
         run: npm ci --no-audit --no-fund
+      # The shell's tests share the web app's end-to-end helpers.
+      - working-directory: desktop/web
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Typecheck
         if: always()
         working-directory: desktop

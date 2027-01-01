@@ -267,7 +267,7 @@ export class Supervisor {
       if (c) return this.adopt(c);
       // Stale: it answered no hello within 1 s. Ours to replace.
       this.opts.log?.("[terminals] replacing a stale terminal-service socket");
-      fs.unlinkSync(paths.socket);
+      fs.rmSync(paths.socket, { force: true });
     }
     this.start();
     const c = await this.waitForHello(token, 10_000);

@@ -45,3 +45,16 @@ run_msvc() {
   rm -f "$script"
   return $rc
 }
+
+# copy_vcruntime DIR: puts Microsoft's C++ runtime beside the programs in DIR
+# (Windows only). A PC without the Visual C++ Redistributable can't start them
+# otherwise, and installing that needs an administrator.
+copy_vcruntime() {
+  local vs crt dll
+  vs="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
+  crt="$(find "$(cygpath -u "$vs")/VC/Redist/MSVC" -type d -path '*/x64/Microsoft.VC*.CRT' ! -path '*onecore*' ! -path '*debug*' 2>/dev/null | sort -V | tail -1)"
+  [ -n "$crt" ] || { echo "Visual Studio's C++ runtime was not found" >&2; return 1; }
+  for dll in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+    [ -f "$1/$dll" ] || cp "$crt/$dll" "$1/$dll" || return 1
+  done
+}

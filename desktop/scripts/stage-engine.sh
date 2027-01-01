@@ -38,6 +38,7 @@ DEST="$DESKTOP_DIR/resources/engine/${PLATFORM}-${ARCH}"
 if [ "${FOS_BUILD_ENGINE:-}" = "1" ]; then
   echo "Building the engine release (MIX_ENV=prod mix release optimal)"
   if [ "$PLATFORM" = "win32" ]; then
+    "$DESKTOP_DIR/scripts/build-rocksdb-nif.sh"
     MIX_ENV=prod run_msvc "$REPO_DIR/optimal-engine" mix release optimal --overwrite
   else
     (cd "$REPO_DIR/optimal-engine" && MIX_ENV=prod mix release optimal --overwrite)
@@ -62,6 +63,12 @@ copy_tree "$ENGINE_REL" "$DEST" \
   --exclude='erl_crash.dump' --exclude='.optimal/'
 # Belt-and-suspenders: drop any FIFO/socket that slipped through.
 find "$DEST" \( -type p -o -type s \) -delete 2>/dev/null || true
+
+if [ "$PLATFORM" = "win32" ]; then
+  [ -f "$(echo "$DEST"/lib/rocksdb-*/priv/liberocksdb.dll)" ] || { echo "ERROR: the release has no RocksDB library" >&2; exit 1; }
+  # erl.exe's folder is where Windows looks first for what a NIF needs.
+  for erts in "$DEST"/erts-*/bin; do copy_vcruntime "$erts"; done
+fi
 
 # Native NIFs built by Homebrew retain absolute references to Homebrew dylibs.
 # A hardened app cannot load those external files because they are signed by a
