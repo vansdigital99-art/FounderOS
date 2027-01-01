@@ -175,7 +175,7 @@ func TestUsageSourcesEnv(t *testing.T) {
 		t.Fatalf("one plan: %v", srcs)
 	}
 	_, srcs, probs = ParseSources("claude=~/c,ollama=/x,claude=/y,codex", "/h")
-	if len(srcs) != 1 || srcs[0].Dir != "/h/c" || len(probs) != 3 {
+	if len(srcs) != 1 || srcs[0].Dir != filepath.FromSlash("/h/c") || len(probs) != 3 {
 		t.Fatalf("bad entries: %v %v", srcs, probs)
 	}
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }

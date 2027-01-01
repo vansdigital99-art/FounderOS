@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/rhl/businessos-backend/internal/founderos/notify"
@@ -189,7 +190,8 @@ func mode600(path string) error {
 	if err != nil {
 		return err
 	}
-	if st.Mode().Perm() != 0o600 {
+	// Windows has no mode bits; the profile folder's ACL keeps others out.
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		return fmt.Errorf("%s is mode %o; it holds the push private key, so chmod 600 it", path, st.Mode().Perm())
 	}
 	return nil

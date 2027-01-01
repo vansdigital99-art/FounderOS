@@ -69,7 +69,7 @@ func TestFosVapidWritesMode600NeverPrintsPrivate(t *testing.T) {
 	if err := run([]string{"-env", fresh, "-contact", "https://example.invalid/contact"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := os.Stat(fresh); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(fresh); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("new file mode %o", st.Mode().Perm())
 	}
 }

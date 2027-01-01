@@ -43,7 +43,9 @@ func TestWorldConsistency(t *testing.T) {
 			fun += *v
 		}
 	}
-	if sec["state"] != "ready" || ytd <= 0 || int64(ytd) != fun {
+	// Early in January nothing may have been won yet this year.
+	none := ytd <= 0 && time.Now().YearDay() > 31
+	if sec["state"] != "ready" || none || int64(ytd) != fun {
 		t.Errorf("Home revenue %v (state %v) vs Funnel %d", ytd, sec["state"], fun)
 	}
 
