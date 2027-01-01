@@ -3,8 +3,13 @@
 //   launch     the window loads the web app from the app's own server and database
 //   account    the first account signs up; its session and workspace answer
 //   engine     the bundled OptimalEngine answers, and refuses a call without its key
+//   memory     a note is taken in by the engine and search finds it again
+//   modules    every page opens, with no error screen and no failing request
+//   runtime    the C++ runtime in use is the package's, not one this PC had
 //   terminal   a real shell through the terminal service runs a typed command
+//   no model   an agent asked to run without a model key says so
 //   restart    quitting stops every service; the next start keeps the session and data
+//   agent      an agent does a turn on a real model (Ollama on this runner)
 //   upgrade    a newer setup over it keeps both, with a database backup taken first
 //   uninstall  the program and its processes go; the owner's data stays
 // Usage: node installed.mjs <release folder> <upgrade folder>
@@ -57,6 +62,12 @@ async function step(name, fn) {
   }
 }
 
+/** A step whose failure is recorded without stopping the ones after it. */
+const check = (name, fn) =>
+  step(name, fn).catch(() => {
+    process.exitCode = 1;
+  });
+
 const ps = (script) => execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" }).trim();
 /** Processes whose program is inside the install folder. */
 function ours() {
@@ -85,10 +96,10 @@ async function install(dir) {
 
 let browser, page;
 const log = fs.createWriteStream(path.join(report, "app.log"), { flags: "a" });
-async function launch() {
+async function launch(env = {}) {
   if (ours().some((p) => p.endsWith(" FounderOS.exe"))) await quit();
   const exe = path.join(appDir(), "FounderOS.exe");
-  const child = spawn(exe, [`--remote-debugging-port=${CDP}`], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(exe, [`--remote-debugging-port=${CDP}`], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.pipe(log, { end: false });
   child.stderr.pipe(log, { end: false });
   browser = await until("the app's window", 120_000, () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`));
@@ -117,6 +128,7 @@ const call = (method, url, body) =>
       const headers = { "content-type": "application/json" };
       const ws = localStorage.getItem("fos-workspace-id");
       if (ws) headers["x-workspace-id"] = ws;
+      if (m !== "GET") headers["idempotency-key"] = crypto.randomUUID();
       const r = await fetch(u, { method: m, headers, credentials: "include", body: b ? JSON.stringify(b) : undefined });
       const t = await r.text();
       let json = null;
@@ -128,6 +140,63 @@ const call = (method, url, body) =>
     [method, url, body],
   );
 const shot = (name) => page.screenshot({ path: path.join(report, `${name}.png`) });
+
+const PAGES = ["home", "chat", "agents", "approvals", "work", "brain", "brain/files", "brain/tree", "brain/ask", "blueprint", "studio", "lab", "lab/ideas", "lab/radar", "lab/ledger", "lab/playbook", "lab/breakouts", "funnel", "funnel/attribution", "funnel/journeys", "funnel/lead-magnets", "connections", "skills", "apps", "compute", "compute/this-mac", "terminals", "usage", "notifications", "settings", "settings/models", "settings/people", "settings/security", "settings/appearance"];
+async function modules() {
+  const origin = new URL(page.url()).origin;
+  const bad = [];
+  let at = "";
+  const onResponse = (r) => r.status() >= 500 && bad.push(`${at}: ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
+  const onError = (e) => bad.push(`${at}: ${e.message.slice(0, 200)}`);
+  page.on("response", onResponse);
+  page.on("pageerror", onError);
+  const landed = {};
+  for (at of PAGES) {
+    await page.goto(`${origin}/${at}`, { waitUntil: "domcontentloaded" }).catch((e) => bad.push(`${at}: ${e.message.slice(0, 200)}`));
+    await sleep(2500);
+    const text = await page.evaluate(() => document.body.innerText).catch(() => "");
+    if (/Something went wrong|Page not found/i.test(text)) bad.push(`${at}: error screen`);
+    if (text.trim().length < 20) bad.push(`${at}: an empty page`);
+    const where = new URL(page.url()).pathname.slice(1);
+    if (where !== at) landed[at] = where;
+    await shot(`page-${at.replaceAll("/", "-")}`);
+  }
+  page.off("response", onResponse);
+  page.off("pageerror", onError);
+  fs.writeFileSync(path.join(report, "modules.json"), JSON.stringify({ bad, landed }, null, 2));
+  // A service that isn't set up answers 503 with its reason; that is the honest state, and listed.
+  const broken = bad.filter((b) => !/: 503 /.test(b));
+  assert(!broken.length, broken.join("; ").slice(0, 3000));
+  return { pages: PAGES.length, landed, notSetUp: [...new Set(bad.map((b) => b.split(" ").slice(2).join(" ")))] };
+}
+const findNote = async () => {
+  const r = await call("GET", `/api/v1/fos/brain/search?q=${encodeURIComponent("walrus harbor pricing")}&limit=5`);
+  if (r.status !== 200) throw new Error(`search: ${r.status} ${r.text}`);
+  return JSON.stringify(r.json).includes(MARK);
+};
+// Ollama's OpenAI-compatible endpoint, as an owner would set a gateway. The
+// workflow gives its model the names the agents ask for.
+const LOCAL_MODEL = { LLM_GATEWAY_URL: "http://127.0.0.1:11434/v1", LLM_GATEWAY_KEY: "ollama" };
+async function startRun() {
+  const list = await call("GET", "/api/v1/fos/agents");
+  const agent = (list.json?.items ?? [])[0];
+  assert(agent, `no agents: ${list.status} ${list.text}`);
+  return { agent, r: await call("POST", `/api/v1/fos/agents/${agent.id}/run`, { prompt: "In one short sentence, say hello to the team." }) };
+}
+async function agentRun() {
+  const { agent, r } = await startRun();
+  assert(r.status === 202, `run: ${r.status} ${r.text}`);
+  const run = await until("the agent's turn to end", 600_000, async () => {
+    const d = await call("GET", `/api/v1/fos/agents/runs/${r.json.run_id}`);
+    return ["done", "failed", "cancelled", "interrupted", "waiting_approval"].includes(d.json?.status) && d.json;
+  });
+  assert(run.status === "done", `${run.status}: ${run.error_code} ${run.error_message}`);
+  return { agent: agent.name, model: run.model, summary: run.summary, usage: run.usage };
+}
+/** Programs of ours that took the C++ runtime from Windows instead of the package. */
+function foreignRuntime() {
+  return ps(`Get-Process erl,postgres -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '${installRoot}\\*' } | ForEach-Object { $n = $_.ProcessName; $_.Modules } | Where-Object { $_.ModuleName -match '^(vcruntime|msvcp)' -and $_.FileName -notlike '${installRoot}\\*' } | ForEach-Object { $_.FileName } | Sort-Object -Unique`);
+}
 
 async function terminal() {
   const out = await page.evaluate(async (mark) => {
@@ -184,21 +253,43 @@ try {
     await shot("3-workspace");
     return { workspace: list[0].name, url: page.url() };
   });
-  await step("engine", async () => {
+  await check("engine", async () => {
     await until("the engine's process", 120_000, () => ours().some((p) => p.endsWith(" erl.exe")));
     const code = await until("the engine's answer", 180_000, async () => (await fetch("http://127.0.0.1:4200/api/health")).status);
     assert(code === 401, `the engine answered ${code} without its key`);
   });
-  await step("terminal", terminal);
+  await check("memory", async () => {
+    const r = await call("POST", "/api/v1/fos/brain/ingest/text", { title: `Install note ${MARK}`, text: `The walrus harbor pricing decision is ${MARK}: nine dollars a month.` });
+    assert(r.status < 300, `ingest: ${r.status} ${r.text}`);
+    await until("the note to be indexed", 90_000, async () => {
+      const l = await call("GET", "/api/v1/fos/brain/ingests");
+      const row = (l.json?.items ?? []).find((i) => i.title.includes(MARK));
+      if (row?.status === "failed") throw new Error(`ingest failed: ${row.error_message}`);
+      return row?.status === "indexed";
+    });
+    await until("search to find the note", 60_000, findNote);
+  });
+  await check("runtime", async () => {
+    const foreign = foreignRuntime();
+    assert(!foreign, `loaded from outside the package: ${foreign}`);
+  });
+  await check("terminal", terminal);
+  await check("modules", modules);
+  await check("no model", async () => {
+    const { r } = await startRun();
+    assert(r.status === 503 && /not_configured/.test(r.text), `run without a model: ${r.status} ${r.text}`);
+  });
   await step("restart", async () => {
     await quit();
-    await launch();
+    await launch(LOCAL_MODEL);
     const me = await call("GET", "/api/v1/workspaces");
     assert(me.status === 200, `the session or data did not survive: ${me.status} ${me.text}`);
+    await until("the note to be found again", 180_000, findNote);
     await sleep(5000);
     await shot("4-after-restart");
     await terminal();
   });
+  await check("agent", agentRun);
   await step("upgrade", async () => {
     const before = path.basename(appDir());
     await quit();
@@ -208,6 +299,7 @@ try {
     await launch();
     const me = await call("GET", "/api/v1/workspaces");
     assert(me.status === 200, `the session or data did not survive: ${me.status} ${me.text}`);
+    await until("the note to be found again", 180_000, findNote);
     const backups = fs.readdirSync(path.join(userData, "postgres", "backups"));
     assert(backups.length > 0, "no database backup before the upgrade");
     await sleep(5000);

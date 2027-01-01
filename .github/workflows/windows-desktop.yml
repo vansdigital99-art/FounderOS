@@ -252,6 +252,21 @@ jobs:
         with: { name: win-upgrade-installer, path: upgrade }
       - working-directory: desktop/tests/windows
         run: npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1.56
+      # A small real model for the agent check: free, no key, on this runner.
+      # It goes by the names FounderOS's agents ask for.
+      - name: Start a local model
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\ollama.zip" https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip
+          & "$env:SystemRoot\System32\tar.exe" -xf "$env:RUNNER_TEMP\ollama.zip" -C (New-Item -ItemType Directory "$env:RUNNER_TEMP\ollama")
+          $ollama = "$env:RUNNER_TEMP\ollama\ollama.exe"
+          $env:OLLAMA_CONTEXT_LENGTH = "16384"
+          $env:OLLAMA_KEEP_ALIVE = "2h"
+          Start-Process -WindowStyle Hidden $ollama serve
+          foreach ($i in 1..30) { Start-Sleep 1; & $ollama list *> $null; if ($LASTEXITCODE -eq 0) { break } }
+          & $ollama pull qwen2.5:1.5b *> $null
+          foreach ($name in "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5") { & $ollama cp qwen2.5:1.5b $name }
+          & $ollama list
       - name: Install, use, restart, upgrade, uninstall
         working-directory: desktop/tests/windows
         run: node installed.mjs "$GITHUB_WORKSPACE/release" "$GITHUB_WORKSPACE/upgrade"
