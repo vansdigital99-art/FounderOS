@@ -78,6 +78,9 @@ class Session:
     def cancel(self) -> None:
         self.cancelled = True
         if self.proc and self.proc.poll() is None:
+            if os.name == "nt":  # no process groups: end the tree
+                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True)
+                return
             try:
                 os.killpg(self.proc.pid, signal.SIGTERM)
             except ProcessLookupError:

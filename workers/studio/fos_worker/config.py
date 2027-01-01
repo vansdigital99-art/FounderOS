@@ -28,7 +28,14 @@ def default_config_path() -> Path:
     home = Path.home()
     if sys.platform == "darwin":
         return home / "Library" / "Application Support" / "FounderOS" / "worker.json"
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "FounderOS Worker" / "worker.json"
     return home / ".config" / "founderos" / "worker.json"
+
+
+def venv_python(checkout: Path) -> Path:
+    """The pipeline's own Python."""
+    return checkout / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
 def state_dir() -> Path:
@@ -79,7 +86,8 @@ def load(path: Path | None = None) -> Config:
         st = p.stat()
     except OSError as e:
         raise ConfigError(f"{p}: {e.strerror or e}") from None
-    if stat.S_IMODE(st.st_mode) & 0o077:
+    # Windows has no mode bits: the app restricts the folder's access list.
+    if os.name != "nt" and stat.S_IMODE(st.st_mode) & 0o077:
         raise ConfigError(f"{p} is readable by others (mode {stat.S_IMODE(st.st_mode):o}); run chmod 600 on it")
     try:
         raw = json.loads(p.read_text())

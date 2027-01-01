@@ -7,7 +7,7 @@
 #   glassjaw/        the render pipeline at the pinned SHA, unchanged
 #   fos-worker/      the FounderOS adapter (uv tool install <this folder>)
 #   boot.sh          the idempotent cloud-box boot
-#   bin/             fos-watcher for linux and darwin, amd64 and arm64
+#   bin/             fos-watcher for linux and darwin (amd64 and arm64) and windows (amd64)
 # It lands at $FOS_STUDIO_BUNDLE_DIR/<release>.tgz, where Go serves it from
 # GET /api/v1/fos-worker/studio/bundle.
 #
@@ -89,11 +89,13 @@ chmod 755 "$STAGE/boot.sh"
 if [ "$WATCHER" = 1 ]; then
   command -v go >/dev/null 2>&1 || die "go isn't installed (or pass --no-watcher)"
   mkdir -p "$STAGE/bin"
-  for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
+  for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
     goos="${target%/*}"
     goarch="${target#*/}"
-    (cd "$HERE" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" \
-      -o "$STAGE/bin/fos-watcher-$goos-$goarch" ./cmd/fos-watcher)
+    ext="" flags="-s -w"
+    [ "$goos" != windows ] || { ext=".exe"; flags="$flags -H=windowsgui"; }
+    (cd "$HERE" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="$flags" \
+      -o "$STAGE/bin/fos-watcher-$goos-$goarch$ext" ./cmd/fos-watcher)
   done
 fi
 

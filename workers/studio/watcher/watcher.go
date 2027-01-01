@@ -18,7 +18,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -43,7 +42,8 @@ func LoadConfig(path string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if st.Mode().Perm()&0o077 != 0 {
+	// Windows has no mode bits: the app restricts the folder's access list.
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
 		return Config{}, fmt.Errorf("%s is readable by others (mode %o); run chmod 600 on it", path, st.Mode().Perm())
 	}
 	b, err := os.ReadFile(path)
@@ -92,7 +92,7 @@ func DefaultChecks(caps []string) []Check {
 		}
 		if c == "grade" {
 			checks = append(checks, func() string {
-				if _, err := os.Stat("/Applications/DaVinci Resolve/DaVinci Resolve.app"); err != nil {
+				if _, err := os.Stat(resolveApp()); err != nil {
 					return "missing_resolve"
 				}
 				return ""
@@ -100,14 +100,6 @@ func DefaultChecks(caps []string) []Check {
 		}
 	}
 	return checks
-}
-
-func diskFreeGB(path string) (float64, error) {
-	var s syscall.Statfs_t
-	if err := syscall.Statfs(path, &s); err != nil {
-		return 0, err
-	}
-	return float64(s.Bavail) * float64(s.Bsize) / (1 << 30), nil
 }
 
 func runChecks(checks []Check) SelfCheck {

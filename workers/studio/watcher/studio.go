@@ -22,7 +22,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -337,7 +336,7 @@ func (s *Studio) claimAndStart(ctx context.Context, id string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownGroup(cmd)
 	cmd.Env = append(append(os.Environ(), "FOS_WORKER_CONFIG="+s.ConfigPath, "FOS_WORKER_STATE="+s.StateDir), s.Env...)
 	if err := cmd.Start(); err != nil {
 		logf.Close()
@@ -437,12 +436,12 @@ func (s *Studio) kill(job *runningJob) {
 	}
 	pgid := job.cmd.Process.Pid
 	s.Log("studio: cancel %s: stopping its process group", job.id)
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	stopGroup(pgid)
 	go func() {
 		select {
 		case <-job.done:
 		case <-time.After(s.KillGrace):
-			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			killGroup(pgid)
 		}
 	}()
 }

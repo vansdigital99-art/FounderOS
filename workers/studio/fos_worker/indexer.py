@@ -45,7 +45,7 @@ SHEET_CELLS = 9
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff", ".dng"}
 PHOTO_CODECS = {"mjpeg", "png", "hevc_image", "webp", "tiff", "heif"}
 WHISPER_MODELS = ["~/.cache/whisper-cpp/ggml-large-v3-turbo.bin", "~/.cache/whisper/ggml-large-v3-turbo.bin", "~/.cache/whisper-cpp/ggml-base.bin"]
-FONTS = ["/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+FONTS = ["C:/Windows/Fonts/arial.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
          "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/Library/Fonts/Arial.ttf"]
 
 

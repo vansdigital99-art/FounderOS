@@ -20,6 +20,11 @@ import { addMachine, computeKeys, computerQuery, type MachineResult, type Machin
  * 2). In a plain browser it's absent and the tab is hidden.
  */
 type FosBridge = { worker?: { installLocal?: (a: { token: string; apiUrl: string }) => Promise<void> } };
+/** "PC" in the Windows app, where this computer is the one being added; "Mac" everywhere else. */
+function localComputer(): { noun: 'Mac' | 'PC'; platform: 'macos' | 'windows' } {
+  const win = !!bridge()?.installLocal && /Windows/.test(navigator.userAgent);
+  return win ? { noun: 'PC', platform: 'windows' } : { noun: 'Mac', platform: 'macos' };
+}
 function bridge(): FosBridge['worker'] | undefined {
   return (globalThis as { fos?: FosBridge }).fos?.worker;
 }
@@ -40,6 +45,7 @@ export function AddMacDialog({ open, onOpenChange, defaultRole }: { open: boolea
   const [busy, setBusy] = useState(false);
   const [installing, setInstalling] = useState<'idle' | 'running' | 'done' | 'failed'>('idle');
   const local = bridge();
+  const { noun, platform } = localComputer();
   const id = made?.computer.id ?? '';
   // While waiting for the first beat, the compute topic (worker.online) refreshes
   // this; a slow poll covers a missed event.
@@ -57,11 +63,11 @@ export function AddMacDialog({ open, onOpenChange, defaultRole }: { open: boolea
     setBusy(true);
     setError(null);
     try {
-      const r = await addMachine({ name: name.trim(), platform: 'macos', role });
+      const r = await addMachine({ name: name.trim(), platform, role });
       setMade(r);
       await qc.invalidateQueries({ queryKey: computeKeys.all });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Adding the Mac failed.');
+      setError(e instanceof Error ? e.message : `Adding the ${noun} failed.`);
     } finally {
       setBusy(false);
     }
@@ -87,15 +93,15 @@ export function AddMacDialog({ open, onOpenChange, defaultRole }: { open: boolea
     >
       <DialogContent data-testid="add-mac">
         <DialogHeader>
-          <DialogTitle>Add a Mac</DialogTitle>
-          <DialogDescription>Your Mac pulls its work from FounderOS. It never costs FounderOS Compute credits.</DialogDescription>
+          <DialogTitle>Add a {noun}</DialogTitle>
+          <DialogDescription>Your {noun} pulls its work from FounderOS. It never costs FounderOS Compute credits.</DialogDescription>
         </DialogHeader>
         <DialogBody>
           {!made ? (
             <div className="flex flex-col gap-4">
               <Field>
                 <FieldLabel>Name</FieldLabel>
-                <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Edit bay Mac" aria-label="Mac name" />
+                <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={`Edit bay ${noun}`} aria-label={`${noun} name`} />
               </Field>
               <FieldSet>
                 <FieldLegend>What it's for</FieldLegend>
@@ -108,13 +114,13 @@ export function AddMacDialog({ open, onOpenChange, defaultRole }: { open: boolea
                   </RadioGroupItem>
                 </RadioGroup>
               </FieldSet>
-              <Muted>Re-opening this later doesn't show a token again: rotate it from the Mac's page instead.</Muted>
+              <Muted>Re-opening this later doesn't show a token again: rotate it from the {noun}'s page instead.</Muted>
               {error ? <ErrorLine live>{error}</ErrorLine> : null}
             </div>
           ) : (
             <Tabs defaultValue={local?.installLocal ? 'this' : 'another'}>
               <TabsList>
-                {local?.installLocal ? <TabsTrigger value="this">This Mac</TabsTrigger> : null}
+                {local?.installLocal ? <TabsTrigger value="this">This {noun}</TabsTrigger> : null}
                 <TabsTrigger value="another">Another Mac</TabsTrigger>
               </TabsList>
               <div className="mt-4 flex flex-col gap-3">
@@ -124,7 +130,7 @@ export function AddMacDialog({ open, onOpenChange, defaultRole }: { open: boolea
               {local?.installLocal ? (
                 <TabsContent value="this" className="mt-4 flex flex-col gap-3">
                   <Button onClick={() => void installHere()} disabled={installing === 'running' || installing === 'done'}>
-                    Install on this Mac
+                    Install on this {noun}
                   </Button>
                   {installing !== 'idle' ? (
                     <Progress value={installing === 'running' ? null : 100} tone={installing === 'failed' ? 'err' : 'ok'} label={installing === 'failed' ? "The install didn't finish" : installing === 'done' ? 'Installed' : 'Installing the watcher'} />

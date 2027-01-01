@@ -91,6 +91,7 @@ func (d *Doctor) exec(ctx context.Context) (DoctorReport, error) {
 	defer cancel()
 	argv := append(append([]string{}, d.Cmd...), "doctor", "--json")
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	hideWindow(cmd)
 	cmd.Env = append(os.Environ(), d.Env...)
 	out, err := cmd.Output()
 	if err != nil {

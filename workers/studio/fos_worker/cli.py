@@ -80,7 +80,7 @@ def cmd_smoke(a) -> int:
     if not rep["ok"]:
         return 1
     checkout = (Path(a.bundle) if a.bundle else doctor.bundle_dir()) / "glassjaw"
-    r = subprocess.run([str(checkout / ".venv" / "bin" / "python"), "-m", "glassjaw.cli", "formats"], cwd=checkout, capture_output=True, text=True)
+    r = subprocess.run([str(config.venv_python(checkout)), "-m", "glassjaw.cli", "formats"], cwd=checkout, capture_output=True, text=True)
     print(f"[smoke] {'ok  ' if r.returncode == 0 else 'FAIL'} glassjaw formats", flush=True)
     return 0 if r.returncode == 0 else 1
 
@@ -101,7 +101,8 @@ def cmd_setup(a) -> int:
     rc = 0
     for argv in steps:
         print("[setup] " + " ".join(argv[:3]), flush=True)
-        r = subprocess.run(argv, cwd=motion if argv[0] == "npx" else checkout)
+        # npm and npx are .cmd files on Windows, which only their full path starts.
+        r = subprocess.run([shutil.which(argv[0]) or argv[0], *argv[1:]], cwd=motion if argv[0] == "npx" else checkout)
         rc = rc or r.returncode
     return rc
 

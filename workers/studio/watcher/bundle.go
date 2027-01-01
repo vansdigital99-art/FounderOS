@@ -107,12 +107,7 @@ func (i *Installer) Install(ctx context.Context, want string) error {
 		}
 	}
 	cur := filepath.Join(i.bundleRoot(), "current")
-	tmp := cur + ".tmp"
-	_ = os.Remove(tmp)
-	if err := os.Symlink(release, tmp); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, cur); err != nil {
+	if err := pointAt(cur, release); err != nil {
 		return err
 	}
 	i.Log("watcher: installed the Studio bundle %s", release)
@@ -194,6 +189,7 @@ func (i *Installer) download(ctx context.Context, link string) (string, error) {
 func (i *Installer) run(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), i.Env...)
+	hideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		tail := strings.TrimSpace(string(out))

@@ -25,7 +25,12 @@ from typing import Callable
 
 from fos_worker import VERSION, config, fake_release
 
-RESOLVE_APP = "/Applications/DaVinci Resolve/DaVinci Resolve.app"
+RESOLVE_APP = (
+    str(Path(os.environ.get("ProgramFiles") or "C:/Program Files") / "Blackmagic Design" / "DaVinci Resolve" / "Resolve.exe")
+    if sys.platform == "win32"
+    else "/Applications/DaVinci Resolve/DaVinci Resolve.app"
+)
+RESOLVE_PLATFORMS = ("darwin", "win32")
 WHISPER_MODELS = ["~/.cache/whisper-cpp/ggml-large-v3-turbo.bin", "~/.cache/whisper/ggml-large-v3-turbo.bin", "~/.cache/whisper-cpp/ggml-base.bin"]
 CAP_ORDER = ["edit", "render", "grade", "train"]
 
@@ -69,7 +74,7 @@ def _claude_signed_in(p: Probe) -> bool:
 
 
 def checks(p: Probe, checkout: Path) -> dict[str, list[tuple[str, Callable[[], bool]]]]:
-    py = str(checkout / ".venv" / "bin" / "python")
+    py = str(config.venv_python(checkout))
     whisper_model = p.env.get("GLASSJAW_WHISPER_MODEL")
     models = ([whisper_model] if whisper_model else []) + WHISPER_MODELS
 
@@ -85,7 +90,7 @@ def checks(p: Probe, checkout: Path) -> dict[str, list[tuple[str, Callable[[], b
         return p.run([py, "-c", "import glassjaw.pipeline, glassjaw.motion, glassjaw.transcribe, glassjaw.live"], cwd=str(checkout))[0] == 0
 
     def resolve_reachable() -> bool:
-        if p.platform != "darwin" or not p.exists(RESOLVE_APP):
+        if p.platform not in RESOLVE_PLATFORMS or not p.exists(RESOLVE_APP):
             return False
         rc, out = p.run([py, "-m", "glassjaw.cli", "doctor"], cwd=str(checkout), timeout=120)
         return any(line.split()[:2] == ["ok", "resolve"] for line in out.splitlines() if line.strip())
@@ -105,7 +110,7 @@ def wanted_caps(p: Probe, declared: list[str] | None) -> list[str]:
     if declared:
         return [c for c in CAP_ORDER if c in declared]
     want = ["edit", "render"]
-    if p.platform == "darwin" and p.exists(RESOLVE_APP):
+    if p.platform in RESOLVE_PLATFORMS and p.exists(RESOLVE_APP):
         want.append("grade")
     if p.which("yt-dlp"):
         want.append("train")

@@ -29,7 +29,15 @@ func main() {
 	cfgPath := flag.String("config", defaultConfigPath(home), "worker.json path")
 	state := flag.String("state", envOr("FOS_WORKER_STATE", filepath.Join(home, ".fos-worker")), "state folder (pending finishes, job logs, bundles)")
 	noStudio := flag.Bool("no-studio", false, "only beat; don't take Studio work")
+	logPath := flag.String("log", "", "write the log here (Windows, where nothing redirects it)")
 	flag.Parse()
+	if *logPath != "" {
+		f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			log.Fatalf("fos-watcher: %v", err)
+		}
+		log.SetOutput(f)
+	}
 	cfg, err := watcher.LoadConfig(*cfgPath)
 	if err != nil {
 		log.Fatalf("fos-watcher: %v", err)
@@ -114,6 +122,9 @@ func defaultConfigPath(home string) string {
 	if runtime.GOOS == "darwin" {
 		return filepath.Join(home, "Library", "Application Support", "FounderOS", "worker.json")
 	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(os.Getenv("LOCALAPPDATA"), "FounderOS Worker", "worker.json")
+	}
 	return filepath.Join(home, ".config", "founderos", "worker.json")
 }
 
@@ -130,6 +141,9 @@ func resolveWorkerCmd(cfg watcher.Config, home string) []string {
 		return []string{p}
 	}
 	p := filepath.Join(home, ".local", "bin", "fos-worker")
+	if runtime.GOOS == "windows" {
+		p += ".exe"
+	}
 	if _, err := os.Stat(p); err == nil {
 		return []string{p}
 	}
