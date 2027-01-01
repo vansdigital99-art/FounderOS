@@ -78,6 +78,10 @@ var allowedShells = map[string]bool{
 	"bash": true,
 	"sh":   true,
 	"fish": true,
+	// Windows (windowsShell in pty_host.go finds the program)
+	"powershell": true,
+	"pwsh":       true,
+	"cmd":        true,
 }
 
 // sanitizeShell validates the requested shell against the allowlist.
@@ -86,7 +90,7 @@ func sanitizeShell(requested string) string {
 	if requested == "" {
 		return ""
 	}
-	base := filepath.Base(requested)
+	base := strings.TrimSuffix(filepath.Base(requested), ".exe")
 	if allowedShells[base] {
 		return base
 	}

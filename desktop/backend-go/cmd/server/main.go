@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -58,9 +59,7 @@ func main() {
 			}
 		}()
 
-		quit := make(chan os.Signal, 1)
-		signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-		<-quit
+		waitForStop()
 		slog.Info("server: shutting down (degraded mode)")
 		shutdownContainers(app)
 		database.Close()
@@ -84,9 +83,7 @@ func main() {
 		}
 	}()
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	waitForStop()
 
 	slog.Info("server: shutdown signal received")
 
@@ -100,6 +97,22 @@ func main() {
 	gracefulShutdown(app)
 
 	slog.Info("server: stopped")
+}
+
+// waitForStop blocks until the server is asked to stop: SIGINT or SIGTERM, or
+// with FOS_STOP_ON_STDIN_CLOSE=1 the end of stdin. Windows can't send a
+// process SIGTERM, so the desktop app closes the pipe instead; it also closes
+// when the app itself is gone.
+func waitForStop() {
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	if os.Getenv("FOS_STOP_ON_STDIN_CLOSE") == "1" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			quit <- syscall.SIGTERM
+		}()
+	}
+	<-quit
 }
 
 // shutdownContainers stops the container monitor and manager (used in both

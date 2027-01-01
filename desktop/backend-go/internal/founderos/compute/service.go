@@ -654,8 +654,10 @@ func (s *Service) registerMachine(ctx context.Context, a Actor, name, plat strin
 	if plat == "" {
 		plat = "macos"
 	}
-	if plat != "macos" {
-		return MachineResult{}, platform.BadRequest("invalid_platform", "Only Macs can be added (platform macos).")
+	// A Windows PC is the same kind of machine as a Mac here: the owner's own,
+	// pulling its work through the watcher.
+	if plat != "macos" && plat != "windows" {
+		return MachineResult{}, platform.BadRequest("invalid_platform", "Only Macs and Windows PCs can be added (platform macos or windows).")
 	}
 	sc, _ := platform.ScopeFrom(ctx)
 	var out MachineResult
@@ -689,6 +691,9 @@ func (s *Service) registerMachine(ctx context.Context, a Actor, name, plat strin
 		s.decorate(ctx, c)
 		out = MachineResult{Computer: *c, Token: tok, Install: s.installInfo()}
 		summary := "Added the Mac " + c.Name + "."
+		if plat == "windows" {
+			summary = "Added the PC " + c.Name + "."
+		}
 		if role == RoleUsageReporter {
 			summary = "Made a usage reporter token for " + c.Name + "."
 		}

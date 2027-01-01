@@ -1,7 +1,6 @@
 package terminal
 
 import (
-	"os"
 	"os/exec"
 	"time"
 
@@ -67,7 +66,7 @@ type Session struct {
 	ExpiresAt    time.Time `json:"-"` // Hard expiration time
 
 	// Local PTY mode (backwards compatibility - unused in container mode)
-	PTY *os.File  `json:"-"`
+	PTY hostPTY   `json:"-"`
 	Cmd *exec.Cmd `json:"-"`
 
 	// Container isolation mode

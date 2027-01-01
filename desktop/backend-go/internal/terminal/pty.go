@@ -2,11 +2,17 @@ package terminal
 
 import (
 	"fmt"
+	"io"
 	"syscall"
 	"time"
-
-	"github.com/creack/pty"
 )
+
+// hostPTY is a shell's pseudo-terminal: a Unix PTY (pty_host_unix.go) or a
+// Windows pseudoconsole (pty_host_windows.go).
+type hostPTY interface {
+	io.ReadWriteCloser
+	Resize(cols, rows int) error
+}
 
 // closePTY closes the PTY and kills the process
 func closePTY(session *Session) {
@@ -40,10 +46,7 @@ func resizePTY(session *Session, cols, rows int) error {
 		return fmt.Errorf("PTY not initialized")
 	}
 
-	return pty.Setsize(session.PTY, &pty.Winsize{
-		Rows: uint16(rows),
-		Cols: uint16(cols),
-	})
+	return session.PTY.Resize(cols, rows)
 }
 
 // ReadPTY reads from PTY (output from shell)

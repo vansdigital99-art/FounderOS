@@ -15,8 +15,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/creack/pty"
 )
 
 // HostPTYBuilt reports whether this build can start a shell on the host.
@@ -69,28 +67,17 @@ func startPTY(session *Session) error {
 	cmd.Env = buildEnvArray(session.Environment)
 	slog.Info("[PTY] Starting PTY")
 
-	// Start with PTY
-	ptmx, err := pty.Start(cmd)
+	// Start with PTY at the session's size
+	p, started, err := launchPTY(cmd, session.Cols, session.Rows)
 	if err != nil {
-		slog.Error("[PTY] pty.Start failed", "error", err)
+		slog.Error("[PTY] launch failed", "error", err)
 		return fmt.Errorf("failed to start PTY: %w", err)
 	}
-	slog.Info("[PTY] PTY started successfully")
-
-	// Set PTY size
-	slog.Info("[PTY] Setting PTY size", "cols", session.Cols, "rows", session.Rows)
-	if err := pty.Setsize(ptmx, &pty.Winsize{
-		Rows: uint16(session.Rows),
-		Cols: uint16(session.Cols),
-	}); err != nil {
-		ptmx.Close()
-		return fmt.Errorf("failed to set PTY size: %w", err)
-	}
-	slog.Info("[PTY] PTY size set")
+	slog.Info("[PTY] PTY started successfully", "cols", session.Cols, "rows", session.Rows)
 
 	// Store in session
-	session.PTY = ptmx
-	session.Cmd = cmd
+	session.PTY = p
+	session.Cmd = started
 	slog.Info("[PTY] Session PTY assigned")
 
 	// NOTE: Welcome banner is now sent via WebSocket, not PTY
@@ -105,10 +92,7 @@ func startPTY(session *Session) error {
 func getShellPath(preferredShell string) string {
 	switch runtime.GOOS {
 	case "windows":
-		if preferredShell == "powershell" {
-			return "powershell.exe"
-		}
-		return "cmd.exe"
+		return windowsShell(preferredShell)
 	case "darwin", "linux":
 		if preferredShell != "" {
 			return preferredShell
@@ -121,6 +105,32 @@ func getShellPath(preferredShell string) string {
 	default:
 		return "sh"
 	}
+}
+
+// windowsShell finds the program for a shell name: the one asked for, or
+// FOS_TERMINAL_SHELL's, or PowerShell.
+func windowsShell(name string) string {
+	if name == "" {
+		name = os.Getenv("FOS_TERMINAL_SHELL")
+	}
+	switch strings.ToLower(strings.TrimSuffix(filepath.Base(name), ".exe")) {
+	case "cmd":
+		return "cmd.exe"
+	case "pwsh":
+		if _, err := exec.LookPath("pwsh.exe"); err == nil {
+			return "pwsh.exe"
+		}
+	case "bash", "git-bash":
+		// Git Bash by its place: a bare bash.exe is WSL's.
+		for _, root := range []string{os.Getenv("ProgramFiles"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs"), os.Getenv("ProgramFiles(x86)")} {
+			if p := filepath.Join(root, "Git", "bin", "bash.exe"); root != "" {
+				if _, err := os.Stat(p); err == nil {
+					return p
+				}
+			}
+		}
+	}
+	return "powershell.exe"
 }
 
 // getDefaultWorkingDir returns the user's home directory
@@ -152,6 +162,25 @@ var safeEnvVars = map[string]bool{
 	"XDG_RUNTIME_DIR": true,
 }
 
+// windowsEnvVars are the same for Windows, whose programs need these to start
+// and find their files. Names there are compared without case.
+var windowsEnvVars = map[string]bool{
+	"PATH": true, "PATHEXT": true, "SYSTEMROOT": true, "SYSTEMDRIVE": true, "WINDIR": true, "COMSPEC": true,
+	"OS": true, "PSMODULEPATH": true, "USERNAME": true, "USERDOMAIN": true, "USERPROFILE": true,
+	"HOMEDRIVE": true, "HOMEPATH": true, "COMPUTERNAME": true, "APPDATA": true, "LOCALAPPDATA": true,
+	"PROGRAMDATA": true, "ALLUSERSPROFILE": true, "PUBLIC": true, "TEMP": true, "TMP": true,
+	"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMW6432": true,
+	"COMMONPROGRAMFILES": true, "COMMONPROGRAMFILES(X86)": true, "COMMONPROGRAMW6432": true,
+	"NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true, "PROCESSOR_IDENTIFIER": true,
+}
+
+func inheritedEnvVar(key string) bool {
+	if safeEnvVars[key] {
+		return true
+	}
+	return runtime.GOOS == "windows" && windowsEnvVars[strings.ToUpper(key)]
+}
+
 // buildEnvArray converts environment map to array format.
 // Only inherits variables from the safeEnvVars allowlist so that server secrets
 // (DATABASE_URL, API keys, crypto keys) are never visible inside PTY sessions.
@@ -160,7 +189,7 @@ func buildEnvArray(envMap map[string]string) []string {
 	// Only inherit safe environment variables — never leak server secrets.
 	for _, e := range os.Environ() {
 		key, _, _ := strings.Cut(e, "=")
-		if safeEnvVars[key] {
+		if inheritedEnvVar(key) {
 			env = append(env, e)
 		}
 	}
