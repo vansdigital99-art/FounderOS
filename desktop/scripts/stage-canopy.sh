@@ -15,6 +15,8 @@ set -euo pipefail
 
 DESKTOP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_DIR="$(cd "$DESKTOP_DIR/.." && pwd)"
+# shellcheck source=copy-tree.sh
+. "$DESKTOP_DIR/scripts/copy-tree.sh"
 BACKEND_DIR="$REPO_DIR/services/canopy/backend"
 REL="$BACKEND_DIR/_build/prod/rel/canopy"
 
@@ -29,7 +31,8 @@ fi
 case "$(uname -s)" in
   Darwin) PLATFORM="darwin" ;;
   Linux) PLATFORM="linux" ;;
-  *) echo "Canopy is staged for macOS and Linux only"; exit 1 ;;
+  MINGW* | MSYS* | CYGWIN*) PLATFORM="win32" ;;
+  *) echo "Canopy is staged for macOS, Linux and Windows only"; exit 1 ;;
 esac
 DEST="$DESKTOP_DIR/resources/canopy/${PLATFORM}-${ARCH}"
 
@@ -39,7 +42,12 @@ if [ "${FOS_BUILD_CANOPY:-}" = "1" ]; then
     exit 1
   fi
   echo "Building the Canopy release (MIX_ENV=prod mix release canopy)"
-  (cd "$BACKEND_DIR" && MIX_ENV=prod mix deps.get --only prod && MIX_ENV=prod mix release canopy --overwrite)
+  if [ "$PLATFORM" = "win32" ]; then
+    MIX_ENV=prod run_msvc "$BACKEND_DIR" mix deps.get --only prod
+    MIX_ENV=prod run_msvc "$BACKEND_DIR" mix release canopy --overwrite
+  else
+    (cd "$BACKEND_DIR" && MIX_ENV=prod mix deps.get --only prod && MIX_ENV=prod mix release canopy --overwrite)
+  fi
 fi
 
 if [ ! -x "$REL/bin/canopy" ]; then
@@ -51,10 +59,9 @@ fi
 echo "Staging Canopy release -> $DEST"
 rm -rf "$DEST"
 mkdir -p "$DEST"
-rsync -a \
+copy_tree "$REL" "$DEST" \
   --exclude='tmp/' --exclude='log/' --exclude='*.pipe.*' \
-  --exclude='erl_crash.dump' \
-  "$REL"/ "$DEST"/
+  --exclude='erl_crash.dump'
 find "$DEST" \( -type p -o -type s \) -delete 2>/dev/null || true
 SIZE="$(du -sh "$DEST" | cut -f1)"
 echo "Staged Canopy (${PLATFORM}-${ARCH}): $SIZE"

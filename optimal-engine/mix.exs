@@ -75,10 +75,17 @@ defmodule OptimalEngine.MixProject do
   defp releases do
     [
       optimal: [
-        include_executables_for: [:unix],
+        include_executables_for: [release_os()],
         applications: [optimal_engine: :permanent, mix: :load]
       ]
     ]
+  end
+
+  defp release_os do
+    case :os.type() do
+      {:win32, _} -> :windows
+      _ -> :unix
+    end
   end
 
   def application do

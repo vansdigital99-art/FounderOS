@@ -27,7 +27,7 @@ fi
 # serves (W02-22).
 OUT="${FOS_WEB_DIST:-}"
 if [ -n "$OUT" ]; then
-  case "$OUT" in /*) ;; *) OUT="$(cd "$SCRIPT_DIR/.." && pwd)/$OUT" ;; esac
+  case "$OUT" in /* | [A-Za-z]:[\\/]*) ;; *) OUT="$(cd "$SCRIPT_DIR/.." && pwd)/$OUT" ;; esac
   echo "Building the web app into $OUT..."
   npx tsc --noEmit
   npx vite build --outDir "$OUT" --emptyOutDir

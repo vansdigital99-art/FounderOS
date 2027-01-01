@@ -1,0 +1,148 @@
+# The Windows x64 desktop app: builds each piece on its own runner, packages
+# the Squirrel installer, installs it on a clean runner and runs the installed
+# app. Uploads artifacts only; nothing here publishes a release.
+name: Windows Desktop
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - ".github/workflows/windows-desktop.yml"
+      - ".gitattributes"
+      - "desktop/**"
+      - "web/**"
+      - "workers/studio/**"
+      - "optimal-engine/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "28"
+          elixir-version: "1.18"
+      # The staged release, keyed by everything it is built from.
+      - id: staged
+        uses: actions/cache@v4
+        with:
+          path: desktop/resources/engine
+          key: win-engine-${{ hashFiles('optimal-engine/mix.exs', 'optimal-engine/mix.lock', 'optimal-engine/lib/**', 'optimal-engine/priv/**', 'optimal-engine/config/**', 'optimal-engine/rel/**', 'desktop/scripts/stage-engine.sh', 'desktop/scripts/copy-tree.sh') }}
+      # RocksDB takes the better part of an hour to compile: keep deps + _build.
+      - id: native
+        if: steps.staged.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            optimal-engine/deps
+            optimal-engine/_build/prod/lib
+          key: win-engine-deps-otp28-${{ hashFiles('optimal-engine/mix.lock') }}
+      - name: Compile dependencies
+        if: steps.staged.outputs.cache-hit != 'true' && steps.native.outputs.cache-hit != 'true'
+        working-directory: desktop
+        run: |
+          . scripts/copy-tree.sh
+          export MIX_ENV=prod
+          E="$(cd ../optimal-engine && pwd)"
+          run_msvc "$E" mix deps.get --only prod
+          run_msvc "$E" mix deps.compile
+      - if: steps.staged.outputs.cache-hit != 'true' && steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            optimal-engine/deps
+            optimal-engine/_build/prod/lib
+          key: win-engine-deps-otp28-${{ hashFiles('optimal-engine/mix.lock') }}
+      - name: Build and stage the release
+        if: steps.staged.outputs.cache-hit != 'true'
+        working-directory: desktop
+        run: node scripts/run.mjs FOS_BUILD_ENGINE=1 scripts/stage-engine.sh x64
+      - name: The staged engine answers with its key, and only with it
+        working-directory: desktop
+        run: node scripts/smoke-engine.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-engine
+          path: desktop/resources/engine
+          retention-days: 7
+
+  postgres:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: staged
+        uses: actions/cache@v4
+        with:
+          path: desktop/resources/postgres
+          key: win-postgres-${{ hashFiles('desktop/scripts/stage-postgres.sh', 'desktop/scripts/copy-tree.sh') }}
+      - if: steps.staged.outputs.cache-hit != 'true'
+        working-directory: desktop
+        run: bash scripts/stage-postgres.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-postgres
+          path: desktop/resources/postgres
+          retention-days: 7
+
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/backend-go/go.mod
+          cache-dependency-path: desktop/backend-go/go.sum
+      - working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Native modules load in Electron
+        working-directory: desktop
+        run: npm run rebuild:native && npm run check:native
+      - working-directory: desktop
+        run: npm run build:backend
+      - working-directory: desktop
+        run: npm run stage:pty-daemon
+      - working-directory: desktop
+        run: npm run build:frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-app-parts
+          path: |
+            desktop/resources/bin
+            desktop/resources/pty-daemon
+            web/dist
+          retention-days: 7
+      - name: Typecheck
+        if: always()
+        working-directory: desktop
+        run: npm run lint
+      - name: Desktop unit tests
+        if: always()
+        working-directory: desktop
+        run: npm test
+      - name: Go terminal and studio tests
+        if: always()
+        working-directory: desktop/backend-go
+        run: go test ./internal/terminal/...

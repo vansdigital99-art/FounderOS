@@ -14,6 +14,8 @@ set -euo pipefail
 
 DESKTOP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_DIR="$(cd "$DESKTOP_DIR/.." && pwd)"
+# shellcheck source=copy-tree.sh
+. "$DESKTOP_DIR/scripts/copy-tree.sh"
 ENGINE_REL="$REPO_DIR/optimal-engine/_build/prod/rel/optimal"
 
 ARCH="${1:-}"
@@ -35,7 +37,11 @@ DEST="$DESKTOP_DIR/resources/engine/${PLATFORM}-${ARCH}"
 
 if [ "${FOS_BUILD_ENGINE:-}" = "1" ]; then
   echo "Building the engine release (MIX_ENV=prod mix release optimal)"
-  (cd "$REPO_DIR/optimal-engine" && MIX_ENV=prod mix release optimal --overwrite)
+  if [ "$PLATFORM" = "win32" ]; then
+    MIX_ENV=prod run_msvc "$REPO_DIR/optimal-engine" mix release optimal --overwrite
+  else
+    (cd "$REPO_DIR/optimal-engine" && MIX_ENV=prod mix release optimal --overwrite)
+  fi
 fi
 
 if [ ! -d "$ENGINE_REL" ]; then
@@ -50,11 +56,10 @@ mkdir -p "$DEST"
 # Copy the full release (bin/, lib/, releases/, erts-*) but EXCLUDE runtime
 # cruft: tmp/ can hold Erlang FIFO pipes + logs from a prior run, and forge
 # cannot copy a FIFO ("Cannot copy a FIFO pipe"). rsync skips them cleanly.
-rsync -a \
+copy_tree "$ENGINE_REL" "$DEST" \
   --exclude='tmp/' --exclude='log/' --exclude='*.pipe.*' \
   --exclude='*.dSYM/' \
-  --exclude='erl_crash.dump' --exclude='.optimal/' \
-  "$ENGINE_REL"/ "$DEST"/
+  --exclude='erl_crash.dump' --exclude='.optimal/'
 # Belt-and-suspenders: drop any FIFO/socket that slipped through.
 find "$DEST" \( -type p -o -type s \) -delete 2>/dev/null || true
 

@@ -13,6 +13,8 @@ resources/engine/
 resources/canopy/
 # The PTY daemon and its pinned Node runtime (scripts/stage-pty-daemon.sh, T, 2.2)
 resources/pty-daemon/
+# PostgreSQL with pgvector for Windows (scripts/stage-postgres.sh)
+resources/postgres/
 
 # Environment
 .env

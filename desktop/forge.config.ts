@@ -145,6 +145,8 @@ const config: ForgeConfig = {
       // plain Node runs it, so the RunAsNode fuse below stays off; main checks
       // the bundle's SHA-256 before every spawn.
       "./resources/pty-daemon",
+      // PostgreSQL with pgvector (Windows), staged by stage-postgres.sh.
+      ...(fs.existsSync(path.join(__dirname, "resources", "postgres")) ? ["./resources/postgres"] : []),
       // Apache 2.0: the distribution carries the licence and the NOTICE file.
       "../LICENSE",
       "../NOTICE",

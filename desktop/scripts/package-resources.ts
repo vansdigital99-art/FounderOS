@@ -46,9 +46,20 @@ export function requiredResources(
     {
       // T (2.2, CR51): the terminal service and its pinned Node runtime.
       label: "PTY daemon",
-      path: path.join(desktopDir, "resources", "pty-daemon", target, "node"),
+      path: path.join(desktopDir, "resources", "pty-daemon", target, platform === "win32" ? "node.exe" : "node"),
       build: "npm run stage:pty-daemon",
     },
+    // Windows has no system package manager to bring Postgres, so the app
+    // carries its own (src/main/postgres/manager.ts).
+    ...(platform === "win32"
+      ? [
+          {
+            label: "PostgreSQL",
+            path: path.join(desktopDir, "resources", "postgres", target, "bin", "postgres.exe"),
+            build: "npm run stage:postgres",
+          },
+        ]
+      : []),
   ];
 }
 
@@ -68,7 +79,7 @@ export function pruneOtherTargets(
 ): string[] {
   const keep = `${platform}-${arch}`;
   const removed: string[] = [];
-  for (const dir of ["bin", "engine", "canopy", "pty-daemon"]) {
+  for (const dir of ["bin", "engine", "canopy", "pty-daemon", "postgres"]) {
     const root = path.join(packagedResourcesDir, dir);
     if (!fs.existsSync(root)) continue;
     for (const entry of fs.readdirSync(root)) {

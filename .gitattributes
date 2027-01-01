@@ -1,0 +1,11 @@
+# LF everywhere, on Windows checkouts too: bash, embedded SQL, templates and
+# hashed fixtures must be the same bytes on every platform.
+* text=auto eol=lf
+*.csv -text
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.pdf binary
