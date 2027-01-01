@@ -9,6 +9,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,8 +36,9 @@ if (!code.includes(MARK)) {
 
 const stamp = path.join(dir, "build", "Release", "fos-patched");
 if (process.argv.includes("--build") && process.platform === "win32" && !fs.existsSync(stamp)) {
-  const npm = path.join(path.dirname(process.execPath), "node_modules", "npm", "node_modules", "node-gyp", "bin", "node-gyp.js");
-  execFileSync(process.execPath, [npm, "rebuild"], { cwd: dir, stdio: "inherit" });
+  // The project's node-gyp: the one inside npm may be too old for the installed Visual Studio.
+  const gyp = createRequire(import.meta.url).resolve("node-gyp/bin/node-gyp.js");
+  execFileSync(process.execPath, [gyp, "rebuild"], { cwd: dir, stdio: "inherit" });
   execFileSync(process.execPath, [path.join(dir, "scripts", "post-install.js")], { cwd: dir, stdio: "inherit" });
   fs.writeFileSync(stamp, "");
   console.log("node-pty: built");

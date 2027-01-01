@@ -54,7 +54,8 @@ copy_vcruntime() {
   vs="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
   crt="$(find "$(cygpath -u "$vs")/VC/Redist/MSVC" -type d -path '*/x64/Microsoft.VC*.CRT' ! -path '*onecore*' ! -path '*debug*' 2>/dev/null | sort -V | tail -1)"
   [ -n "$crt" ] || { echo "Visual Studio's C++ runtime was not found" >&2; return 1; }
-  for dll in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+  # RocksDB also needs msvcp140_atomic_wait.dll.
+  for dll in vcruntime140.dll vcruntime140_1.dll msvcp140.dll msvcp140_1.dll msvcp140_2.dll msvcp140_atomic_wait.dll; do
     [ -f "$1/$dll" ] || cp "$crt/$dll" "$1/$dll" || return 1
   done
 }

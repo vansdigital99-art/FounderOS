@@ -28,5 +28,5 @@ jobs:
           export FOS_LAUNCH_PROBE=1
           round() { npx tsx --test --test-timeout=150000 --test-force-exit --test-name-pattern "hostile prompts" src/main/terminals/harness/launch.test.ts > out.txt && echo "$1 ok" || { echo "$1 FAILED"; grep -vE "^\s+(at|stack)" out.txt | cut -c1-3000 | head -60; }; }
           for i in 1 2 3 4 5 6 7 8 9 10; do round before; done
-          node scripts/patch-node-pty.mjs --build 2>&1 | tail -5
+          node scripts/patch-node-pty.mjs --build > build.txt 2>&1 || { grep -E "ERR|error" build.txt | head -30; exit 1; }
           for i in $(seq 1 24); do round after; done
