@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/google/uuid"
@@ -132,6 +133,9 @@ func TestAskBypassesThrottle(t *testing.T) {
 // Boot joins only the numbered pieces: on a reboot the joined .tgz beside
 // them isn't read back in, and with no pieces the unpacked fos/ runs as is.
 func TestBootJoinsOnlyPieces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the boot script runs on the Linux cloud computer")
+	}
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}

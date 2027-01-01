@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -32,6 +33,9 @@ func TestCanopyRoleIsolated(t *testing.T) {
 	admin, err := url.Parse(fostest.AdminURL())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("canopy-db.sh needs a Unix shell; Canopy has no Windows build yet")
 	}
 	suffix := strings.ReplaceAll(uuid.NewString()[:8], "-", "")
 	role, db := "fos_w13_canopy_app_"+suffix, "fos_w13_canopy_"+suffix

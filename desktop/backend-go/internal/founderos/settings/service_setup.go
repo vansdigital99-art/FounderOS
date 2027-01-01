@@ -313,7 +313,7 @@ func (s *Service) GetSetup(ctx context.Context) (Setup, error) {
 	}
 	out.CompletedAt = ob.ChecklistCompletedAt
 	if out.Totals.RequiredOpen == 0 && out.CompletedAt == nil {
-		now := s.now()
+		now := s.now().Truncate(time.Microsecond) // as Postgres keeps it
 		var first bool
 		if err := s.tx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 			var err error

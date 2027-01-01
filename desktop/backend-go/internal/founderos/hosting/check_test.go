@@ -2,6 +2,7 @@ package hosting
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -65,6 +66,9 @@ func TestProductionBootChecks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && c.want == "" && strings.HasPrefix(c.change["FOS_STORAGE_DIR"], "/") {
+				t.Skip("the hosted server runs in a Linux container; this folder is absolute only there")
+			}
 			env := good()
 			for k, v := range c.change {
 				env[k] = v

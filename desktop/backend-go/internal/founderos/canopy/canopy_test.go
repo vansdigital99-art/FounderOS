@@ -31,6 +31,7 @@ import (
 	"github.com/rhl/businessos-backend/internal/founderos/platform"
 	"github.com/rhl/businessos-backend/internal/founderos/security"
 	"github.com/rhl/businessos-backend/internal/middleware"
+	"github.com/rhl/businessos-backend/internal/testdir"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -138,7 +139,7 @@ type cenv struct {
 }
 
 func spaBuild(t *testing.T) string {
-	dir := t.TempDir()
+	dir := testdir.New(t)
 	_ = os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<!doctype html><title>Canopy</title><script>window.__boot=1</script>`), 0o644)
 	_ = os.MkdirAll(filepath.Join(dir, "_app", "immutable"), 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "_app", "immutable", "app.js"), []byte("export{}"), 0o644)

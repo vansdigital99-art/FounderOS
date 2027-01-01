@@ -143,7 +143,11 @@ func Open(p string) (*Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := url.URL{Scheme: "file", Path: real, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"}
+	uriPath := filepath.ToSlash(real)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath // C:/x is file:///C:/x
+	}
+	u := url.URL{Scheme: "file", Path: uriPath, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err

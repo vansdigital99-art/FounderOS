@@ -50,6 +50,7 @@ var flagMentions = map[string]string{
 	"workers/studio/tests/test_run.py":                         "asserts the flags are absent from the worker's argv",
 	"workers/studio/tests/test_train.py":                       "asserts the flags are absent from the worker's argv",
 	"desktop/src/main/security/bypass-flags.ts":                "S-H-04 (CR65): the one list FounderOS refuses at spawn, preset save and import",
+	"workspace/tests/no-permission-bypass.test.ts":             "asserts the flags are absent from the workspace package",
 	"desktop/backend-go/internal/founderos/x30_policy_test.go": "this test",
 }
 

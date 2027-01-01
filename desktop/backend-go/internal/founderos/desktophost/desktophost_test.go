@@ -24,6 +24,7 @@ import (
 	"github.com/rhl/businessos-backend/internal/founderos/fostest"
 	"github.com/rhl/businessos-backend/internal/founderos/security"
 	"github.com/rhl/businessos-backend/internal/middleware"
+	"github.com/rhl/businessos-backend/internal/testdir"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -31,7 +32,7 @@ func init() { gin.SetMode(gin.TestMode) }
 // build writes a tiny desktop build.
 func build(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testdir.New(t)
 	must := func(err error) {
 		if err != nil {
 			t.Fatal(err)

@@ -164,7 +164,7 @@ func TestMissingFolderNotZero(t *testing.T) {
 // W04-08: FOS_USAGE_SOURCES parsing and off.
 func TestUsageSourcesEnv(t *testing.T) {
 	off, srcs, probs := ParseSources("", "/home/op")
-	if off || len(probs) != 0 || len(srcs) != 2 || srcs[0] != (SourceDir{PlanClaude, "/home/op/.claude/projects"}) || srcs[1] != (SourceDir{PlanCodex, "/home/op/.codex/sessions"}) {
+	if off || len(probs) != 0 || len(srcs) != 2 || srcs[0] != (SourceDir{PlanClaude, filepath.FromSlash("/home/op/.claude/projects")}) || srcs[1] != (SourceDir{PlanCodex, filepath.FromSlash("/home/op/.codex/sessions")}) {
 		t.Fatalf("default = %v %v %v", off, srcs, probs)
 	}
 	if off, _, _ := ParseSources(" OFF ", "/h"); !off {

@@ -17,7 +17,6 @@ import (
 	"github.com/rhl/businessos-backend/internal/founderos/fostest"
 	"github.com/rhl/businessos-backend/internal/founderos/platform"
 	"github.com/rhl/businessos-backend/internal/founderos/studio/importglados"
-	"golang.org/x/sys/unix"
 	_ "modernc.org/sqlite"
 )
 
@@ -171,7 +170,7 @@ func buildFixture(t *testing.T) (string, string) {
 		}
 	}
 	for rel, id := range map[string]string{"04 Finals/Reel/reel-v1.mp4": "1ReelFinalDriveId0000000000000001", "04 Finals/_posters/reel-v1.jpg": "1ReelPosterDriveId000000000000002"} {
-		if err := unix.Setxattr(filepath.Join(lib, filepath.FromSlash(rel)), importglados.DriveIDAttr, []byte(id), 0); err != nil {
+		if err := setDriveXattr(filepath.Join(lib, filepath.FromSlash(rel)), id); err != nil {
 			t.Skipf("this file system can't hold the Drive xattr: %v", err)
 		}
 	}

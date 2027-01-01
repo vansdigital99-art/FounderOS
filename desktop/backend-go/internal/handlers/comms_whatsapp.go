@@ -48,7 +48,11 @@ func (s *whatsappStore) open(ctx context.Context) (*sql.DB, error) {
 		return nil, fmt.Errorf("whatsapp database path is not a regular file")
 	}
 
-	dsn := (&url.URL{Scheme: "file", Path: s.path}).String() + "?mode=ro&_pragma=query_only%3D1"
+	uriPath := filepath.ToSlash(s.path)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath // C:/x is file:///C:/x
+	}
+	dsn := (&url.URL{Scheme: "file", Path: uriPath}).String() + "?mode=ro&_pragma=query_only%3D1"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rhl/businessos-backend/internal/config"
 	"github.com/rhl/businessos-backend/internal/middleware"
+	"github.com/rhl/businessos-backend/internal/testdir"
 )
 
 const initScript = `
@@ -23,7 +24,7 @@ const initScript = `
 
 func buildDir(t *testing.T) string {
 	t.Helper()
-	base := t.TempDir()
+	base := testdir.New(t)
 	dir := filepath.Join(base, "dist")
 	must := func(err error) {
 		t.Helper()

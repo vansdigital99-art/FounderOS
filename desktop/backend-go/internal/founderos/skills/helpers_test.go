@@ -68,7 +68,7 @@ func newEnv(t *testing.T, opts ...opt) *env {
 		o(&cfg)
 	}
 	d := founderos.Build(cfg, fostest.AppFor(t, pool), nil)
-	e := &env{t: t, pool: pool, d: d, s: skills.From(d), a: agents.From(d), llm: llm.From(d), store: cfg.StorageDir, now: time.Now().UTC()}
+	e := &env{t: t, pool: pool, d: d, s: skills.From(d), a: agents.From(d), llm: llm.From(d), store: cfg.StorageDir, now: time.Now().UTC().Truncate(time.Microsecond)}
 	d.Now = func() time.Time {
 		e.mu.Lock()
 		defer e.mu.Unlock()

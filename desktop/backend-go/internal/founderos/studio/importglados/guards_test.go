@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/rhl/businessos-backend/internal/founderos/studio/importglados"
-	"golang.org/x/sys/unix"
 )
 
 func copyFile(t *testing.T, src, dst string) {
@@ -45,12 +44,7 @@ func treeState(t *testing.T, root string) string {
 			return err
 		}
 		rel, _ := filepath.Rel(root, p)
-		buf := make([]byte, 256)
-		n, _ := unix.Getxattr(p, importglados.DriveIDAttr, buf)
-		x := ""
-		if n > 0 {
-			x = string(buf[:n])
-		}
+		x := driveXattr(p)
 		lines = append(lines, fmt.Sprintf("%s %d %v %d %s", rel, info.Size(), info.Mode(), info.ModTime().UnixNano(), x))
 		return nil
 	})
