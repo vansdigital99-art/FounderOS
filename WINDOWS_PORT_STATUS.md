@@ -9,6 +9,9 @@ Branch `claude/festive-meitner-c1fftz`. CI: `.github/workflows/windows-desktop.y
 - Engine, server and Postgres start and stop cleanly (`engine/distribution.ts`, `backend/manager.ts`, Go `waitForStop`).
 - Terminals: PTY daemon on a named pipe, ConPTY, PowerShell, cmd and Git Bash (File > Terminal Shell), harnesses started without a shell in between, process and port scans through `fos-ps.exe`. The Go server's own terminal has a ConPTY backend.
 - Studio watcher (`workers/studio`): per-user scheduled task, "Add a PC".
+- RocksDB is compiled by `desktop/scripts/build-rocksdb-nif.sh`: on OTP 28 the Hex package skips its own Windows build without an error.
+- The C++ runtime ships beside Postgres and the engine, so a PC without the Visual C++ Redistributable works.
+- Uploads are stored in the app's data folder; the copy in Windows builds says PC (`web/vite-wording.ts`).
 - Updates: Squirrel client on `FOUNDEROS_UPDATE_URL`.
 
 ## Decisions
@@ -28,12 +31,16 @@ PASS means seen working on Windows, by the named check.
 | Postgres build with pgvector | PASS | CI `postgres` |
 | Engine build (RocksDB, Exqlite) | NOT TESTED | CI `engine` |
 | App parts, native modules | NOT TESTED | CI `app` |
-| Install, launch, account, engine, terminal, restart, upgrade, uninstall | NOT TESTED | CI `install` (`desktop/tests/windows/installed.mjs`) |
-| Go terminal (ConPTY) | NOT TESTED | CI `test` |
-| Agents running a real task | NOT TESTED | needs a provider key or a signed-in CLI |
-| Integrations, cloud computers, Studio jobs | NOT TESTED | need their own credentials |
+| Install, launch, account, engine, no-model message, terminal, every page, restart, upgrade, uninstall | NOT TESTED | CI `install` (`desktop/tests/windows/installed.mjs`) |
+| Brain: a note indexed, found, and found again after restart and upgrade | NOT TESTED | CI `install`, `memory` |
+| C++ runtime taken from the package | NOT TESTED | CI `install`, `runtime` |
+| An agent's turn on a real model | NOT TESTED | CI `install`, `agent` (Ollama, qwen2.5:1.5b) |
+| Server modules (agents, approvals, apps, blueprint, brain, burn, chat, compute, connections, funnel, home, lab, notifications, settings, skills, studio, terminals, usage, work) | NOT TESTED | CI `server`: each package's own tests on the bundled Postgres |
+| Go terminal (ConPTY), desktop unit tests | NOT TESTED | CI `test` |
+| Claude, Codex and other agent CLIs in Terminals | NOT TESTED | need their sign-in |
+| Outside integrations, cloud computers, Studio renders | NOT TESTED | need their own credentials; the app says so when they are missing |
 | Canopy | BLOCKED | `erlexec` has no Windows support |
 
 ## Next
 
-Read the `package` and `install` results and fix what they show.
+Read the `engine`, `app`, `test`, `server`, `package` and `install` results and fix what they show.
