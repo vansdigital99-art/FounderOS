@@ -223,14 +223,16 @@ async function canopy() {
     const p = new URL(r.url()).pathname;
     if (p.startsWith("/canopy/api/")) answers[p] = r.status();
   });
-  await page.goto(`${origin}/canopy/`, { waitUntil: "domcontentloaded" });
+  // As the app's "Open Canopy" button does: the page belongs to a workspace.
+  const ws = await page.evaluate(() => localStorage.getItem("fos-workspace-id"));
+  await page.goto(`${origin}/canopy/?ws=${ws}`, { waitUntil: "domcontentloaded" });
   await sleep(8000);
   await shot("canopy");
   const text = await page.evaluate(() => document.body.innerText);
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   const failed = Object.entries(answers).filter(([, s]) => s >= 500);
   assert(!failed.length, JSON.stringify(failed));
-  assert(Object.values(answers).includes(200), `its app got nothing from Canopy: ${JSON.stringify(answers)}`);
+  assert(Object.values(answers).includes(200), `its app got nothing from Canopy: ${JSON.stringify(answers)}; it shows: ${text.slice(0, 300)}`);
   assert(text.trim().length > 20, "an empty page");
   return { answers };
 }

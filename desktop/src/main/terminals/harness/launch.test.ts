@@ -79,18 +79,6 @@ test("hostile prompts reach argv exactly", async () => {
           }
           const id = `h-${path.basename(shell)}-${i}`;
           const session = await runPlan(client, id, r.plan.shell, r.plan.argv, r.plan.cwd, home);
-          if (process.env.FOS_LAUNCH_PROBE && !(await until(() => fs.existsSync(out) && fs.statSync(out).size > 0, 30_000))) {
-            const { execFileSync } = await import("node:child_process");
-            const ps = (c: string) => execFileSync("powershell.exe", ["-NoProfile", "-Command", c], { encoding: "utf8", maxBuffer: 1 << 24 });
-            console.log(`STALL #${i} at ${new Date().toISOString()}`);
-            console.log(ps(`Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'node|conhost|OpenConsole|powershell|WerFault' } | ForEach-Object { "$($_.ProcessId) < $($_.ParentProcessId) $($_.Name) $($_.CreationDate.ToString('HH:mm:ss.fff')) cpu=$([int](($_.KernelModeTime+$_.UserModeTime)/10000)) t=$($_.ThreadCount) $($_.CommandLine.Substring(0,[Math]::Min(70,$_.CommandLine.Length)))" }`));
-            console.log("service log", fs.readFileSync(path.join(dir, "run", "pty-daemon.log"), "utf8").slice(-1500));
-            console.log(ps(`Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated.ToString('HH:mm:ss') + ' ' + $_.Message }`));
-            console.log("before input", JSON.stringify(session.text()));
-            client.input(id, "\x1b[?1;0c");
-            await until(() => fs.existsSync(out), 8_000);
-            console.log("after input", fs.existsSync(out), JSON.stringify(session.text().slice(-300)));
-          }
           assert.ok(await until(() => fs.existsSync(out) && fs.statSync(out).size > 0), `${shell} #${i} ran the harness; the pane shows ${JSON.stringify(session.text().slice(-600))}`);
           const argv = JSON.parse(fs.readFileSync(out, "utf8")) as string[];
           const expected = prompt === "" ? ["--model", "x"] : ["--model", "x", "--", prompt];

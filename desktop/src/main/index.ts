@@ -41,6 +41,7 @@ import {
 import {
   initializePopupSystem,
   cleanupPopupSystem,
+  getPopupWindow,
   getRegisteredGlobalShortcuts,
   isQuickChatEnabled,
   setQuickChatEnabled,
@@ -827,6 +828,17 @@ app.on("window-all-closed", () => {
     app.quit();
   }
 });
+
+// The hidden Quick Chat window stays loaded, so "window-all-closed" never
+// fires while it exists: closing the last other window is what ends the app.
+if (process.platform !== "darwin") {
+  app.on("browser-window-created", (_event, win) => {
+    win.on("closed", () => {
+      const left = BrowserWindow.getAllWindows().filter((w) => w !== win);
+      if (left.length && left.every((w) => w === getPopupWindow())) app.quit();
+    });
+  });
+}
 
 app.on("activate", () => {
   // On macOS, re-create window when dock icon is clicked
