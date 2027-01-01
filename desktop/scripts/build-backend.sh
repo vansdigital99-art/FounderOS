@@ -53,8 +53,13 @@ for target in "${targets[@]}"; do
   out="$OUTPUT_DIR/$target/$BINARY_NAME$ext"
   mkdir -p "$(dirname "$out")"
   echo "Building $BINARY_NAME for $target..."
+  overlay=()
+  if [ "$goos" = windows ]; then
+    node "$SCRIPT_DIR/pc-wording.mjs" . "$DESKTOP_DIR/.cache/pc-wording"
+    overlay=(-overlay "$DESKTOP_DIR/.cache/pc-wording/overlay.json")
+  fi
   CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-    go build -trimpath -ldflags="-s -w" -o "$out" ./cmd/server
+    go build ${overlay[@]+"${overlay[@]}"} -trimpath -ldflags="-s -w" -o "$out" ./cmd/server
   chmod +x "$out"
   # Windows has no ps: the app reads processes and ACLs through this helper.
   if [ "$goos" = windows ]; then
