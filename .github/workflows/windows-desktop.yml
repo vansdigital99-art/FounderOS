@@ -175,7 +175,7 @@ jobs:
       - working-directory: desktop
         run: npm ci --no-audit --no-fund
       # The shell's tests share the web app's end-to-end helpers.
-      - working-directory: desktop/web
+      - working-directory: web
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Typecheck
         if: always()
