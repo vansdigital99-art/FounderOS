@@ -7,6 +7,7 @@
 // answers with the serialized screen, then the ring after it, then
 // replay-complete, all carrying seq, before any live output (T-02).
 
+import * as path from "node:path";
 import { spawn as defaultSpawn, type Pty, type SpawnOptions } from "./Pty";
 import {
   clampCols,
@@ -47,9 +48,9 @@ function validMeta(msg: OpenMessage): string | null {
   const m = msg.meta as Partial<OpenMessage["meta"]> | undefined;
   if (typeof msg.id !== "string" || msg.id.length === 0 || msg.id.length > 64) return "bad session id";
   if (!m || typeof m !== "object") return "missing meta";
-  if (typeof m.shell !== "string" || !m.shell.startsWith("/")) return "shell must be an absolute path";
+  if (typeof m.shell !== "string" || !path.isAbsolute(m.shell)) return "shell must be an absolute path";
   if (!Array.isArray(m.argv) || m.argv.some((a) => typeof a !== "string" || a.includes("\0"))) return "bad argv";
-  if (m.cwd !== undefined && (typeof m.cwd !== "string" || !m.cwd.startsWith("/"))) return "cwd must be an absolute path";
+  if (m.cwd !== undefined && (typeof m.cwd !== "string" || !path.isAbsolute(m.cwd))) return "cwd must be an absolute path";
   if (m.env !== undefined) {
     if (typeof m.env !== "object" || m.env === null) return "bad env";
     for (const [k, v] of Object.entries(m.env)) if (typeof v !== "string" || k.includes("\0") || v.includes("\0")) return "bad env";

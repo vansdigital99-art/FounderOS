@@ -8,7 +8,7 @@
 // POLICY_MISSING; nothing falls back to a weaker check.
 
 export type BinaryResolution =
-  | { ok: true; realpath: string; sha256?: string }
+  | { ok: true; realpath: string; sha256?: string; /** Windows: what an npm .cmd starts (win32/npm-shim.ts). */ run?: { file: string; prefix: string[] } }
   | { ok: false; reason: string; needsConfirm?: boolean; realpath?: string };
 
 export interface HarnessPolicy {

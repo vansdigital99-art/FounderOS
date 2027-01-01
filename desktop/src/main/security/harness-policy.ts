@@ -77,7 +77,7 @@ function baseCheck(cwd: unknown, home: string): CwdCheck {
   } catch {
     return { ok: false, code: "missing", reason: CWD_MESSAGES.missing };
   }
-  if (r === "/") return { ok: false, code: "root", reason: CWD_MESSAGES.root };
+  if (r === path.parse(r).root) return { ok: false, code: "root", reason: CWD_MESSAGES.root };
   if (!inside(r, home)) return { ok: false, code: "outside_home", reason: CWD_MESSAGES.outside_home };
   if (neverRoots(home).some((n) => inside(r, n))) return { ok: false, code: "forbidden", reason: CWD_MESSAGES.forbidden };
   return { ok: true, realpath: r };
@@ -229,7 +229,7 @@ export function createHarnessPolicy(deps: PolicyDeps): HarnessPolicy & { resolve
       return resolveHarnessBinary(command, ctx, {
         pathDirs: deps.pathDirs,
         workspaceRoots: () => [p.worktreesRoot, ...p.projects].filter((x): x is string => !!x),
-        uid: deps.uid ?? process.getuid?.() ?? -1,
+        uid: deps.uid ?? process.getuid?.() ?? (process.platform === "win32" ? 0 : -1),
         pinned: deps.pinned,
         fs: deps.fs,
       });

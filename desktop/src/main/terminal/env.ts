@@ -1,6 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { systemWindowsShell, windowsShellArgs, windowsShells } from "../win32/shells";
 
 function isUsableShell(shell?: string): shell is string {
   if (!shell) return false;
@@ -26,8 +27,14 @@ function unique(values: string[]): string[] {
   return Array.from(new Set(values.filter(Boolean)));
 }
 
-export function terminalPath(basePath = process.env.PATH || ""): string {
-  if (process.platform === "win32") return basePath;
+export function terminalPath(basePath = process.env.PATH || "", platform: string = process.platform): string {
+  if (platform === "win32") {
+    // Where the harnesses' own installers put them, for an app that started
+    // before they were added to PATH.
+    const { USERPROFILE: home, APPDATA: roaming } = process.env;
+    const extra = [home && `${home}\\.local\\bin`, roaming && `${roaming}\\npm`, home && `${home}\\.bun\\bin`, home && `${home}\\.cargo\\bin`];
+    return Array.from(new Set([...basePath.split(";"), ...extra].filter(Boolean))).join(";");
+  }
 
   const home = os.homedir();
   const dirs = [
@@ -53,16 +60,14 @@ export function terminalPath(basePath = process.env.PATH || ""): string {
 }
 
 export function resolveDefaultShell(): string {
-  if (process.platform === "win32") {
-    return process.env.COMSPEC || "powershell.exe";
-  }
+  if (process.platform === "win32") return systemWindowsShell();
 
   return resolveShellCandidates()[0] || "/bin/sh";
 }
 
 export function resolveShellCandidates(preferredShell?: string): string[] {
   if (process.platform === "win32") {
-    return unique([preferredShell || "", process.env.COMSPEC || "powershell.exe"]);
+    return unique([preferredShell || "", ...windowsShells().map((s) => s.path)]);
   }
 
   const detectedShell =
@@ -83,7 +88,7 @@ export function resolveShellCandidates(preferredShell?: string): string[] {
 }
 
 export function loginShellArgs(shell: string): string[] {
-  if (process.platform === "win32") return [];
+  if (process.platform === "win32") return windowsShellArgs(shell);
 
   const name = path.basename(shell);
   if (name === "fish") return ["--login"];

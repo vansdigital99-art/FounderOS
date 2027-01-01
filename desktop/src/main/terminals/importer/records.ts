@@ -4,6 +4,7 @@
 // process, so one odd name is skipped (parse_error) rather than refused by
 // the server for the whole import. The server checks again (S I9).
 
+import path from "node:path";
 import crypto from "node:crypto";
 
 export type K10Source = "paradev-v2" | "paradev-v1" | "orca" | "detector" | "disk";
@@ -109,14 +110,14 @@ export function checkProject(p: ProjectRecord): boolean {
     safe(p.source_id, 256) &&
     safe(p.name, 200) &&
     safe(p.repo_path, 1024) &&
-    p.repo_path.startsWith("/") &&
+    path.isAbsolute(p.repo_path) &&
     (p.default_branch === undefined || safe(p.default_branch, 255)) &&
     (p.tool === undefined || /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(p.tool))
   );
 }
 
 export function checkWorkspace(w: WorkspaceRecord): boolean {
-  return safe(w.source_id, 256) && safe(w.path, 1024) && w.path.startsWith("/") && (w.branch === undefined || safe(w.branch, 255));
+  return safe(w.source_id, 256) && safe(w.path, 1024) && path.isAbsolute(w.path) && (w.branch === undefined || safe(w.branch, 255));
 }
 
 export function checkPreset(p: PresetRecord): boolean {

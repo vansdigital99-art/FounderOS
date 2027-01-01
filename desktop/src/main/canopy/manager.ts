@@ -21,6 +21,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { killTree, launcherPlan } from "../win32/spawn";
 import { postgresTarget, readDotenvValue, tcpReachable, type PostgresTarget } from "../backend/sidecar";
 
 export type CanopyState = "idle" | "starting" | "ready" | "not_available_here" | "error" | "stopped";
@@ -177,7 +178,8 @@ export class CanopyManager {
       databaseUrl: databaseUrl!,
       secretKeyBase: loadOrCreateSecretKeyBase(this.opts.dataDir),
     });
-    this.child = spawn(releaseBin, ["start"], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const plan = launcherPlan(releaseBin, ["start"]);
+    this.child = spawn(plan.file, plan.args, { ...plan.options, env, stdio: ["ignore", "pipe", "pipe"] });
     const tail: string[] = [];
     const keep = (chunk: Buffer) => {
       for (const l of String(chunk).split("\n")) if (l.trim()) tail.push(l.slice(0, 300));
@@ -221,7 +223,8 @@ export class CanopyManager {
         clearTimeout(t);
         resolve();
       });
-      child.kill("SIGTERM");
+      if (process.platform === "win32") void killTree(child.pid);
+      else child.kill("SIGTERM");
     });
     this.child = null;
   }

@@ -14,6 +14,11 @@
 //   owner or root and not group- or world-writable; the folder it is found in
 //   and the folder it resolves into are owned by the owner or root and not
 //   world-writable.
+// - Windows has ACLs in place of owners and modes: fos-ps.exe answers the same
+//   two questions from them (backend-go/cmd/fos-ps), and where it can't, the
+//   file is refused. A bare name is looked up as .exe, then as an npm .cmd,
+//   which never runs itself: the program it names does (win32/npm-shim.ts),
+//   once it passes the same checks.
 // - Pinned by place (Q-S-1): when the preset's pinned realpath differs from
 //   today's, the answer is needs_confirm and nothing launches until the
 //   owner confirms the new realpath. The sha256 is recorded for forensics
@@ -22,11 +27,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { resolveShim, windowsCandidates, type ShimTarget } from "../win32/npm-shim";
+import { winPathCheck } from "../win32/process-table";
 
 export type BinaryRefusal = "not_installed" | "bad_command" | "needs_confirm";
 
 export type Resolved =
-  | { ok: true; realpath: string; sha256?: string; dir: string }
+  | { ok: true; realpath: string; sha256?: string; dir: string; /** Windows: what an npm .cmd starts, checked like the harness itself. */ run?: ShimTarget }
   | { ok: false; reason: string; code: BinaryRefusal; needsConfirm?: boolean; realpath?: string; skipped?: Skip[] };
 
 /** A candidate passed over, and why (for the launch sheet and the tests). */
@@ -43,6 +50,14 @@ export interface ResolveFs {
   sha256(p: string): string | null;
 }
 
+const WIN = process.platform === "win32";
+
+/** uid and mode as the rule reads them, from a Windows path's ACL. */
+function aclAnswer(p: string): { uid: number; mode: number } {
+  const answer = winPathCheck(p);
+  return { uid: answer === "not_owner" ? -1 : 0, mode: answer === "ok" ? 0o755 : 0o777 };
+}
+
 export const nodeFs: ResolveFs = {
   realpath: (p) => {
     try {
@@ -54,7 +69,7 @@ export const nodeFs: ResolveFs = {
   stat: (p) => {
     try {
       const s = fs.statSync(p);
-      return { uid: s.uid, mode: s.mode, isFile: s.isFile(), isDir: s.isDirectory(), size: s.size };
+      return { ...(WIN ? aclAnswer(p) : { uid: s.uid, mode: s.mode }), isFile: s.isFile(), isDir: s.isDirectory(), size: s.size };
     } catch {
       return null;
     }
@@ -102,6 +117,7 @@ export interface ResolverDeps {
   pinned?: (command: string) => string | null;
   /** Hash the binary (forensics only). Default true. */
   hash?: boolean;
+  platform?: string;
   fs?: ResolveFs;
 }
 
@@ -151,10 +167,11 @@ export function resolveHarnessBinary(command: string, ctx: { cwd: string }, deps
       return { ok: false, code: "bad_command", reason: `${command} isn't in a folder FounderOS launches harnesses from.`, skipped };
     }
     candidates = [{ dir, file: path.normalize(command) }];
-  } else if (command.includes("/")) {
+  } else if (/[\\/]/.test(command)) {
     return { ok: false, code: "bad_command", reason: "A harness's command is a program name or an absolute path, nothing else." };
   } else {
-    candidates = use.map((dir) => ({ dir, file: path.join(dir, command) }));
+    const names = (deps.platform ?? process.platform) === "win32" ? windowsCandidates(command) : [command];
+    candidates = use.flatMap((dir) => names.map((n) => ({ dir, file: path.join(dir, n) })));
   }
 
   for (const { dir, file } of candidates) {
@@ -195,12 +212,25 @@ export function resolveHarnessBinary(command: string, ctx: { cwd: string }, deps
       skipped.push({ path: file, why: "not_executable" });
       continue;
     }
+    let run: ShimTarget | undefined;
+    if (/\.(cmd|bat)$/i.test(real)) {
+      run = resolveShim(real, use) ?? undefined;
+      const parts = run ? [run.file, ...run.prefix] : [];
+      const trusted = (q: string) => {
+        const s = f.stat(q);
+        return !!s && !inWorkspace(q) && ownerOk(deps.uid, s.uid) && (s.mode & 0o022) === 0;
+      };
+      if (parts.length === 0 || !parts.every((q) => trusted(q) && trusted(path.dirname(q)))) {
+        skipped.push({ path: file, why: "not_executable" });
+        continue;
+      }
+    }
     const pin = deps.pinned?.(command) ?? null;
     if (pin && pin !== real) {
       return { ok: false, code: "needs_confirm", needsConfirm: true, realpath: real, reason: CHANGED(command), skipped };
     }
     const sha256 = deps.hash === false ? undefined : (f.sha256(real) ?? undefined);
-    return { ok: true, realpath: real, sha256, dir };
+    return { ok: true, realpath: real, sha256, dir, ...(run ? { run } : {}) };
   }
   return { ok: false, code: "not_installed", reason: NOT_INSTALLED(command), skipped };
 }

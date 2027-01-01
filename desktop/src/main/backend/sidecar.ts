@@ -11,6 +11,10 @@ import path from "node:path";
 // on the API URL's port, with the bundled OptimalEngine, against the Postgres
 // named by DATABASE_URL. Every way that can fail is reported with its reason
 // (BackendStatus.reason), never swallowed.
+//
+// On Windows the package does carry a Postgres (postgres/manager.ts), used
+// when DATABASE_URL isn't set, so the installed app runs its own server
+// unless it was pointed at another one (localServerByDefault).
 
 export const SIDECAR_BINARY = "founderos-server";
 
@@ -37,6 +41,30 @@ export function sidecarEnabled(
   isPackaged: boolean,
 ): boolean {
   return isPackaged && env.FOUNDEROS_ENABLE_LOCAL_BACKEND === "1";
+}
+
+/**
+ * Whether a packaged app runs its own server without being told to: on
+ * Windows, when it carries its own Postgres and nobody named another server
+ * (FOUNDEROS_API_URL or the saved address). FOUNDEROS_ENABLE_LOCAL_BACKEND
+ * set to anything, "0" included, decides instead.
+ */
+export function localServerByDefault(o: {
+  env: NodeJS.ProcessEnv;
+  isPackaged: boolean;
+  platform?: string;
+  hasPostgres: boolean;
+  apiUrl: string;
+  defaultApiUrl: string;
+}): boolean {
+  return (
+    o.isPackaged &&
+    (o.platform ?? process.platform) === "win32" &&
+    o.hasPostgres &&
+    o.env.FOUNDEROS_ENABLE_LOCAL_BACKEND === undefined &&
+    !o.env.FOUNDEROS_API_URL?.trim() &&
+    o.apiUrl === o.defaultApiUrl
+  );
 }
 
 // resources/bin/<platform>-<arch>/founderos-server(.exe)

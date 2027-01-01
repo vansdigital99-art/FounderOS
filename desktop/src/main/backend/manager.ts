@@ -2,6 +2,7 @@ import { spawn, ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
 import { app } from "electron";
+import { killTree } from "../win32/spawn";
 import {
   lastLogLine,
   readDotenvValue,
@@ -26,7 +27,12 @@ import {
 //
 // getStatus() always says which, and why when it is not ready.
 const HEALTH_CHECK_INTERVAL = 5000;
-const STARTUP_TIMEOUT = 30000;
+// The first start runs every migration; a small Windows laptop with its virus
+// scanner on needs longer for that than a Mac.
+const WIN = process.platform === "win32";
+const STARTUP_TIMEOUT = WIN ? 240000 : 30000;
+
+export type ServerDatabase = { DATABASE_URL: string; MIGRATE_DATABASE_URL: string; FOS_DATABASE_URL: string };
 
 export class BackendManager {
   private process: ChildProcess | null = null;
@@ -40,15 +46,20 @@ export class BackendManager {
   private state: BackendState = "idle";
   private reason: string | undefined;
   private engineEnv: () => Record<string, string>;
+  private ownDatabase: () => Promise<ServerDatabase | undefined>;
 
   constructor(
     resourcesPath: string,
     apiUrl: string,
     engineEnv: () => Record<string, string> = () => ({}),
+    // The app's own Postgres, started on demand when DATABASE_URL isn't set
+    // (Windows; undefined where the build has none).
+    ownDatabase: () => Promise<ServerDatabase | undefined> = async () => undefined,
   ) {
     this.resourcesPath = resourcesPath;
     this.apiUrl = apiUrl;
     this.engineEnv = engineEnv;
+    this.ownDatabase = ownDatabase;
     const parsed = new URL(apiUrl);
     this.port = Number(parsed.port) || (parsed.protocol === "https:" ? 443 : 80);
   }
@@ -145,9 +156,20 @@ export class BackendManager {
     const binaryPath = sidecarBinaryPath(this.resourcesPath);
     const workDir = sidecarWorkDir(app.getPath("userData"));
     fs.mkdirSync(workDir, { recursive: true });
-    const databaseUrl =
+    let databaseUrl =
       process.env.DATABASE_URL?.trim() ||
       readDotenvValue(path.join(workDir, ".env"), "DATABASE_URL");
+    let own: ServerDatabase | undefined;
+    if (!databaseUrl) {
+      try {
+        own = await this.ownDatabase();
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        this.setState("failed", why);
+        throw new Error(why);
+      }
+      databaseUrl = own?.DATABASE_URL;
+    }
 
     const blocked = await sidecarPreflight({ binaryPath, databaseUrl });
     if (blocked) {
@@ -166,9 +188,10 @@ export class BackendManager {
       env: sidecarEnv(process.env, {
         port: this.port,
         databaseUrl: databaseUrl as string,
-        engine: this.engineEnv(),
+        engine: { ...this.engineEnv(), ...own, ...(WIN ? { FOS_STOP_ON_STDIN_CLOSE: "1" } : {}) },
       }),
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [WIN ? "pipe" : "ignore", "pipe", "pipe"],
+      windowsHide: true,
       detached: false,
     });
     this.process = child;
@@ -232,8 +255,9 @@ export class BackendManager {
     }
     return new Promise((resolve) => {
       const killTimeout = setTimeout(() => {
-        if (!child.killed) child.kill("SIGKILL");
-      }, 5000);
+        if (WIN) void killTree(child.pid);
+        else if (!child.killed) child.kill("SIGKILL");
+      }, WIN ? 15000 : 5000);
       child.once("exit", () => {
         clearTimeout(killTimeout);
         this.process = null;
@@ -241,7 +265,9 @@ export class BackendManager {
         console.log("Backend stopped");
         resolve();
       });
-      child.kill("SIGTERM");
+      // Windows has no SIGTERM: the server stops when its stdin closes.
+      if (WIN) child.stdin?.end();
+      else child.kill("SIGTERM");
     });
   }
 

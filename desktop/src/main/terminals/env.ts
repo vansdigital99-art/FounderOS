@@ -31,6 +31,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import { terminalPath } from "../terminal/env";
+import { programName } from "../win32/shells";
 
 /** Names copied from the parent environment (LC_* by prefix). */
 export const BASE_ALLOWLIST = [
@@ -45,6 +46,17 @@ export const BASE_ALLOWLIST = [
   "TMPDIR",
   "SSH_AUTH_SOCK",
   "__CF_USER_TEXT_ENCODING",
+] as const;
+/**
+ * Windows: what programs there need to start and find their files. Names are
+ * compared without case, as Windows does.
+ */
+export const WINDOWS_ALLOWLIST = [
+  "SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "PSModulePath", "OS",
+  "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "LOGONSERVER", "SESSIONNAME",
+  "APPDATA", "LOCALAPPDATA", "ProgramData", "ALLUSERSPROFILE", "PUBLIC", "TEMP", "TMP",
+  "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
+  "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION",
 ] as const;
 export const BASE_ALLOW_PREFIXES = ["LC_"] as const;
 
@@ -99,6 +111,13 @@ export interface SessionEnvInput {
   /** Key names main loaded from the local server's .env (readServerEnvKeys). */
   serverEnvKeys?: Iterable<string>;
   workspace?: WorkspaceVars;
+  platform?: string;
+  /**
+   * Windows: the names the owner set for themselves or the computer set for
+   * everyone (win32/user-env.ts). There is no login profile to bring them
+   * back from, as -l does on a Mac. The strip list still applies.
+   */
+  ownNames?: Iterable<string>;
 }
 
 function allowed(name: string): boolean {
@@ -111,9 +130,40 @@ export function isStripped(name: string, serverKeys: ReadonlySet<string> = new S
   );
 }
 
+/** isStripped for Windows, where FOS_X and fos_x are the same variable. */
+function isStrippedAnyCase(name: string, serverKeys: ReadonlySet<string>): boolean {
+  const n = name.toUpperCase();
+  return (
+    STRIP_PREFIXES.some((p) => n.startsWith(p.toUpperCase())) ||
+    (STRIP_KEYS as readonly string[]).includes(n) ||
+    [...serverKeys].some((k) => k.toUpperCase() === n)
+  );
+}
+
+function windowsSessionEnv(input: SessionEnvInput): Record<string, string> {
+  const serverKeys = new Set(input.serverEnvKeys ?? []);
+  const names = new Set([...BASE_ALLOWLIST, ...WINDOWS_ALLOWLIST, ...(input.ownNames ?? [])].map((n) => n.toUpperCase()));
+  const env: Record<string, string> = {};
+  let dirs = "";
+  for (const [k, v] of Object.entries(input.parent)) {
+    const n = k.toUpperCase();
+    if (!usable(v) || !(names.has(n) || n.startsWith("LC_")) || isStrippedAnyCase(k, serverKeys)) continue;
+    if (n === "PATH") dirs = v;
+    else if (n !== "SHELL") env[k] = v;
+  }
+  // Absolute entries only, as below (S-H-01).
+  env.PATH = terminalPath(dirs, "win32").split(";").filter((d) => /^([A-Za-z]:[\\/]|\\\\)/.test(d)).join(";");
+  // Only a Unix shell's own programs read SHELL.
+  if (programName(input.shell) === "bash") env.SHELL = input.shell;
+  env.TERM = "xterm-256color";
+  env.COLORTERM = "truecolor";
+  return env;
+}
+
 const usable = (v: unknown): v is string => typeof v === "string" && !v.includes("\0");
 
 export function buildSessionEnv(input: SessionEnvInput): Record<string, string> {
+  if ((input.platform ?? process.platform) === "win32") return withWorkspace(windowsSessionEnv(input), input.workspace);
   const serverKeys = new Set(input.serverEnvKeys ?? []);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(input.parent)) {
@@ -139,8 +189,11 @@ export function buildSessionEnv(input: SessionEnvInput): Record<string, string> 
   env.COLORTERM = "truecolor";
   // The strip list wins over the allowlist.
   for (const k of Object.keys(env)) if (isStripped(k, serverKeys)) delete env[k];
-  // Workspace variables come after stripping.
-  const w = input.workspace;
+  return withWorkspace(env, input.workspace);
+}
+
+/** Workspace variables come after stripping. */
+function withWorkspace(env: Record<string, string>, w: WorkspaceVars | undefined): Record<string, string> {
   if (w && usable(w.rootPath) && usable(w.name) && usable(w.path)) {
     for (const p of ["FOUNDEROS", "SUPERSET", "PARADEV"]) {
       env[`${p}_ROOT_PATH`] = w.rootPath;

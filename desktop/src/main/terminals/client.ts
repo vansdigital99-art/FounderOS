@@ -10,6 +10,7 @@
 // Never logs input or output bytes.
 
 import * as net from "node:net";
+import { daemonEndpoint } from "../pty-daemon/endpoint";
 import {
   CURRENT_PROTOCOL_VERSION,
   encodeFrame,
@@ -66,7 +67,7 @@ export class DaemonClient {
    * token gets no reply).
    */
   async connect(): Promise<HelloResult> {
-    const socket = net.createConnection(this.opts.socketPath);
+    const socket = net.createConnection(daemonEndpoint(this.opts.socketPath, this.opts.token));
     this.socket = socket;
     socket.on("data", (chunk) => this.onData(chunk));
     socket.on("close", () => this.handleClose());

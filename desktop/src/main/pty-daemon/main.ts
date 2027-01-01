@@ -58,7 +58,8 @@ export function readTokenFile(file: string): Buffer {
   const st = fs.lstatSync(file);
   if (!st.isFile()) throw new Error("the token file is not a regular file");
   if (typeof process.getuid === "function" && st.uid !== process.getuid()) throw new Error("the token file belongs to another user");
-  if ((st.mode & 0o077) !== 0) throw new Error("the token file is readable by others");
+  // Windows has no modes: the run folder's ACL keeps others out (supervisor.ts).
+  if (process.platform !== "win32" && (st.mode & 0o077) !== 0) throw new Error("the token file is readable by others");
   const hex = fs.readFileSync(file, "utf8").trim();
   if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error("the token file does not hold a token");
   const token = Buffer.from(hex, "hex");

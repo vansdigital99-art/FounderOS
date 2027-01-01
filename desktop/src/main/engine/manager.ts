@@ -1,4 +1,5 @@
-import { spawn, ChildProcess } from "child_process";
+import { spawn, type ChildProcess } from "child_process";
+import crypto from "crypto";
 import path from "path";
 import net from "net";
 import http from "http";
@@ -8,6 +9,8 @@ import {
   loadOrCreateBootstrapKey,
   loadOrCreateConnectorKey,
 } from "./credential-key";
+import { killTree, launcherPlan } from "../win32/spawn";
+import { distributionEnv, releaseEpmd } from "./distribution";
 
 // Manages the BUNDLED OptimalEngine (Elixir release) that ships inside the app,
 // on a free local port with a per-user data directory, so it never collides
@@ -26,7 +29,10 @@ import {
 export { shouldStartBundledEngine } from "./policy";
 
 const PREFERRED_PORT = 4200;
-const STARTUP_TIMEOUT = 45000;
+const EPMD_PORT = 24369;
+const WIN = process.platform === "win32";
+const STARTUP_TIMEOUT = WIN ? 180000 : 45000;
+const STOP_TIMEOUT = 20000;
 
 export class EngineManager {
   private process: ChildProcess | null = null;
@@ -35,6 +41,8 @@ export class EngineManager {
   private starting = false;
   private bootstrapKey = "";
   private lastError = "";
+  // Windows: how to reach this engine's node again, to stop it.
+  private distribution: Record<string, string> = {};
 
   constructor(resourcesPath: string) {
     this.resourcesPath = resourcesPath;
@@ -196,11 +204,24 @@ export class EngineManager {
         console.warn("[Engine] could not read model-config.json:", e);
       }
 
+      if (WIN) {
+        const epmdPort = await this.findPort(EPMD_PORT);
+        if (!epmdPort) {
+          this.lastError = "No free port for the bundled engine's process registry.";
+          return false;
+        }
+        const install = crypto.createHash("sha256").update(dataDir).digest("hex").slice(0, 12);
+        this.distribution = distributionEnv({ install, epmdPort, releaseTmp: dataDir });
+      }
+
       console.log(`[Engine] starting bundled engine on :${this.port}`);
-      this.process = spawn(binaryPath, ["start"], {
+      const plan = launcherPlan(binaryPath, ["start"]);
+      const child = spawn(plan.file, plan.args, {
+        ...plan.options,
         env: {
           ...process.env,
           ...modelEnv,
+          ...this.distribution,
           OPTIMAL_API_ENABLED: "true",
           OPTIMAL_API_PORT: String(this.port),
           OPTIMAL_API_INTERFACE: "127.0.0.1",
@@ -223,6 +244,7 @@ export class EngineManager {
         stdio: ["ignore", "pipe", "pipe"],
         detached: false,
       });
+      this.process = child;
 
       this.process.stdout?.on("data", (d) =>
         console.log(`[Engine] ${d.toString().trim()}`),
@@ -266,8 +288,34 @@ export class EngineManager {
     }
   }
 
+  // Windows: `optimal.bat stop` asks the node to shut down, which closes
+  // SQLite and RocksDB, and the engine's own exit is what says it is done.
+  // Ending the process is only for one that doesn't answer.
+  private async stopOnWindows(child: ChildProcess): Promise<void> {
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    const plan = launcherPlan(this.getBinaryPath(), ["stop"]);
+    const ask = spawn(plan.file, plan.args, { ...plan.options, env: { ...process.env, ...this.distribution }, stdio: "ignore" });
+    ask.on("error", () => undefined);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), STOP_TIMEOUT)));
+    if ((await Promise.race([exited, late])) === "late") {
+      console.warn("[Engine] did not stop in time; ending it");
+      await killTree(child.pid);
+      await killTree(ask.pid);
+    }
+    clearTimeout(timer);
+    await releaseEpmd(path.dirname(path.dirname(this.getBinaryPath())), this.distribution);
+  }
+
   async stop(): Promise<void> {
     if (!this.process) return;
+    if (WIN) {
+      const child = this.process;
+      await this.stopOnWindows(child);
+      this.process = null;
+      this.port = 0;
+      return;
+    }
     const binaryPath = this.getBinaryPath();
     try {
       // Graceful release stop, then hard kill as a fallback.

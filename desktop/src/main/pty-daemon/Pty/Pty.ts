@@ -20,6 +20,9 @@ import {
   signalProcessTargets,
 } from "../process-tree";
 import type { SessionMeta } from "../protocol";
+import { killTree } from "../../win32/spawn";
+
+const WIN = process.platform === "win32";
 
 // Loaded on first spawn: a native-load failure becomes an open error.
 let nodePtyModule: typeof NodePtyTypes | null = null;
@@ -204,6 +207,40 @@ class TreeKiller {
   }
 }
 
+/**
+ * Windows (FounderOS): no signals, process groups or ttys. Ctrl+C is the
+ * byte a console turns into one; anything else ends the tree with taskkill,
+ * then closes the pseudoconsole, which ends whatever is still attached to it.
+ */
+class WindowsKiller {
+  private readonly rootPid: number;
+  private readonly term: NodePtyTypes.IPty;
+  constructor(rootPid: number, term: NodePtyTypes.IPty) {
+    this.rootPid = rootPid;
+    this.term = term;
+    // node-pty's kill() forks a console program to list the console's
+    // processes, which flashes a window from a process without a console.
+    // taskkill has ended them by then.
+    const agent = (term as unknown as { _agent?: { _getConsoleProcessList?: () => Promise<number[]> } })._agent;
+    if (agent?._getConsoleProcessList) agent._getConsoleProcessList = () => Promise.resolve([]);
+  }
+  async captureIdentity(): Promise<void> {}
+  kill(signal: NodeJS.Signals): void {
+    if (signal === "SIGINT") {
+      this.term.write("\x03");
+      return;
+    }
+    registerPendingKill(
+      killTree(this.rootPid).then(() => {
+        try {
+          this.term.kill();
+        } catch {
+          // Already closed.
+        }
+      }),
+    );
+  }
+}
 
 /** Stop a readable socket's handle and flush its buffer through 'data' (FounderOS, T-07). */
 function quiesceStream(stream: unknown): void {
@@ -289,7 +326,7 @@ class NodePtyAdapter implements Pty {
   meta: SessionMeta;
   private term: NodePtyTypes.IPty;
   private exited = false;
-  private readonly killer: TreeKiller;
+  private readonly killer: TreeKiller | WindowsKiller;
   private exitInfo: { code: number | null; signal: number | null } | null =
     null;
   private exitCallbacks: PtyOnExit[] = [];
@@ -299,7 +336,7 @@ class NodePtyAdapter implements Pty {
     this.term = term;
     this.pid = term.pid;
     this.meta = meta;
-    this.killer = new TreeKiller(
+    this.killer = WIN ? new WindowsKiller(this.pid, term) : new TreeKiller(
       this.pid,
       () => !this.exited,
       (sig) => {
@@ -343,6 +380,7 @@ class NodePtyAdapter implements Pty {
   }
 
   getMasterFd(): number {
+    if (WIN) return -1; // no descriptor, and no handoff that needs one
     // node-pty 1.2 beta exposes the master fd as the private property `_fd`.
     // Pinned exactly in package.json so a future bump can't break this
     // silently — assert here so a missing/changed field surfaces at the
@@ -461,7 +499,8 @@ export function spawn({ meta }: SpawnOptions): Pty {
       cwd: meta.cwd,
       env: meta.env,
       // node-pty's encoding defaults to utf8; we want raw bytes for fidelity.
-      encoding: null,
+      // Windows' node-pty reads UTF-8 only and warns when told otherwise.
+      ...(WIN ? {} : { encoding: null }),
     });
   } catch (err) {
     // node-pty's native "posix_spawnp failed." drops the errno, so re-probe
@@ -490,7 +529,7 @@ export function spawn({ meta }: SpawnOptions): Pty {
       adapter.dispose();
     } else {
       try {
-        term.kill("SIGKILL");
+        term.kill(WIN ? undefined : "SIGKILL");
       } catch {
         // Continue with raw descriptor disposal.
       }

@@ -20,6 +20,7 @@
 
 import { constants as fsc, promises as fs } from "node:fs";
 import path from "node:path";
+import type { WatcherService } from "../win32/watcher-task";
 
 export const LABEL = "com.founderos.watcher";
 const TOKEN_RE = /^fosw_[0-9a-f]{32}_[A-Za-z0-9_-]{20,}$/;
@@ -49,6 +50,9 @@ export interface Deps {
   exec: Exec;
   // PATH for the LaunchAgent: launchd starts it with /usr/bin:/bin:/usr/sbin:/sbin.
   agentPath: string;
+  // Windows: a scheduled task stands where the LaunchAgent does on a Mac.
+  service?: WatcherService;
+  platform?: "macos" | "windows";
 }
 
 export interface InstallInput {
@@ -76,7 +80,23 @@ export interface WorkerStatus {
   lastLog: string | null;
 }
 
-export function pathsFor(home: string, env: NodeJS.ProcessEnv = process.env): WorkerPaths {
+export function pathsFor(home: string, env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): WorkerPaths {
+  if (platform === "win32") {
+    // Not %LOCALAPPDATA%\\FounderOS: that is the app's install folder, which
+    // updates and uninstalls replace.
+    const dir = env.FOS_WORKER_HOME || path.win32.join(env.LOCALAPPDATA || path.win32.join(home, "AppData", "Local"), "FounderOS Worker");
+    const join = path.win32.join;
+    return {
+      supportDir: dir,
+      configPath: join(dir, "worker.json"),
+      binDir: join(dir, "bin"),
+      watcherPath: join(dir, "bin", "fos-watcher.exe"),
+      logPath: join(dir, "watcher.log"),
+      stateDir: env.FOS_WORKER_STATE || join(home, ".fos-worker"),
+      agentsDir: dir,
+      plistPath: join(dir, "watcher-task.xml"),
+    };
+  }
   const supportDir = env.FOS_WORKER_HOME || path.join(home, "Library", "Application Support", "FounderOS");
   const agentsDir = env.FOS_LAUNCH_AGENTS_DIR || path.join(home, "Library", "LaunchAgents");
   const binDir = path.join(supportDir, "bin");
@@ -175,6 +195,8 @@ export async function installLocal(input: unknown, d: Deps): Promise<InstallResu
   await fs.chmod(p.supportDir, 0o700);
   await fs.mkdir(p.binDir, { recursive: true, mode: 0o755 });
   await fs.mkdir(p.stateDir, { recursive: true, mode: 0o700 });
+  await d.service?.lock(p.supportDir); // before the token is written there
+  await d.service?.stop(); // a running program can't be replaced
   if (source && (await exists(source)) && path.resolve(source) !== path.resolve(p.watcherPath)) {
     const tmp = `${p.watcherPath}.${process.pid}.tmp`;
     await fs.copyFile(source, tmp);
@@ -182,6 +204,11 @@ export async function installLocal(input: unknown, d: Deps): Promise<InstallResu
     await fs.rename(tmp, p.watcherPath);
   }
   await writeAtomic(p.configPath, `${JSON.stringify({ api_url: apiUrl, token })}\n`, 0o600);
+  if (d.service) {
+    const args = ["--config", p.configPath, "--state", p.stateDir, "--log", p.logPath];
+    await d.service.start({ program: p.watcherPath, args, cwd: p.supportDir, file: p.plistPath });
+    return { installed: true, label: LABEL, configPath: p.configPath, plistPath: p.plistPath, tokenHint: tokenHint(token) };
+  }
   await fs.mkdir(p.agentsDir, { recursive: true });
   await writeAtomic(p.plistPath, plistXml(p, d.agentPath), 0o644);
   const domain = `gui/${d.uid}`;
@@ -223,6 +250,20 @@ export async function status(d: Deps): Promise<WorkerStatus> {
     /* not installed */
   }
   const installed = apiUrl !== null && (await exists(p.plistPath));
+  if (d.service) {
+    const s = await d.service.state(p.watcherPath);
+    return {
+      supported: true,
+      installed,
+      loaded: s.loaded,
+      running: s.loaded && s.pid !== null,
+      pid: s.pid,
+      apiUrl,
+      tokenHint: hint,
+      watcherPresent: await exists(p.watcherPath),
+      lastLog: await lastLine(p.logPath),
+    };
+  }
   const r = await d.exec(d.launchctl, ["print", `gui/${d.uid}/${LABEL}`]);
   const loaded = r.code === 0;
   const state = /^\s*state = (\S+)/m.exec(r.stdout)?.[1] ?? null;
@@ -242,7 +283,8 @@ export async function status(d: Deps): Promise<WorkerStatus> {
 
 export async function uninstall(d: Deps): Promise<{ removed: string[] }> {
   const p = d.paths;
-  await d.exec(d.launchctl, ["bootout", `gui/${d.uid}/${LABEL}`]);
+  if (d.service) await d.service.remove();
+  else await d.exec(d.launchctl, ["bootout", `gui/${d.uid}/${LABEL}`]);
   const removed: string[] = [];
   // worker.json holds the token: it goes. The log and the program stay, so a
   // later install is quick and the history is readable.
@@ -296,14 +338,15 @@ export async function registerLocal(input: unknown, d: RegisterDeps): Promise<Re
   if (!UUID_RE.test(ws)) throw new Error("No workspace is selected.");
   const cookie = await d.sessionCookie();
   if (!cookie) throw new Error("Sign in to FounderOS first.");
+  const computer = d.platform === "windows" ? "PC" : "Mac";
   const headers = { "content-type": "application/json", cookie, "x-workspace-id": ws };
   const base = d.apiUrl.replace(/\/+$/, "");
   const made = await d.fetch(`${base}/api/v1/fos/compute/machines`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ name, platform: "macos", role: "studio_worker" }),
+    body: JSON.stringify({ name, platform: d.platform ?? "macos", role: "studio_worker" }),
   });
-  if (made.status !== 201) throw new Error(`FounderOS didn't add this Mac: ${await apiError(made)}`);
+  if (made.status !== 201) throw new Error(`FounderOS didn't add this ${computer}: ${await apiError(made)}`);
   const m = (await made.json()) as { computer?: { id?: string }; token?: string };
   const token = m.token ?? "";
   const computerId = m.computer?.id ?? "";
@@ -316,7 +359,7 @@ export async function registerLocal(input: unknown, d: RegisterDeps): Promise<Re
   });
   if (prof.status === 409) studioProfile = "exists";
   else if (prof.status === 403) studioProfile = "needs_admin";
-  else if (prof.status !== 201) throw new Error(`FounderOS added this Mac but not its Studio profile: ${await apiError(prof)}`);
+  else if (prof.status !== 201) throw new Error(`FounderOS added this ${computer} but not its Studio profile: ${await apiError(prof)}`);
   // This Mac reaches FounderOS where the app already does.
   const installed = await installLocal({ token, apiUrl: base }, d);
   return { ...installed, computerId, token, studioProfile };

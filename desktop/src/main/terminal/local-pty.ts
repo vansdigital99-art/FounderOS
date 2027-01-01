@@ -27,6 +27,8 @@ import path from "node:path";
 import type { TrustedIpc, SenderEventLike } from "../ipc/sender";
 import type { PtyCore } from "./pty-manager";
 import { loginShellArgs } from "./env";
+import { systemWindowsShell } from "../win32/shells";
+import { ownEnvNames } from "../win32/user-env";
 import { buildSessionEnv } from "../terminals/env";
 import { NOT_OPERATOR, workspaceOf } from "../operator/operator";
 
@@ -51,6 +53,8 @@ export function pickLoginShell(opts: { loginShell?: string | null; etcShells: st
 }
 
 export function systemLoginShell(): string {
+  // Windows has no login shell or /etc/shells: the Terminal Shell menu's choice.
+  if (process.platform === "win32") return systemWindowsShell();
   let etcShells = "";
   try {
     etcShells = fs.readFileSync("/etc/shells", "utf8");
@@ -80,7 +84,7 @@ export function systemLoginShell(): string {
 // The shell's environment: T-10's, the one module for every daemon session
 // (CR41). `serverEnvKeys` are the key names in the local server's .env.
 export function localPtyEnv(shell: string, serverEnvKeys: Iterable<string> = []): Record<string, string> {
-  return buildSessionEnv({ parent: process.env, shell, serverEnvKeys });
+  return buildSessionEnv({ parent: process.env, shell, serverEnvKeys, ownNames: ownEnvNames() });
 }
 
 // Resolves a requested cwd; null when it isn't a folder inside home.

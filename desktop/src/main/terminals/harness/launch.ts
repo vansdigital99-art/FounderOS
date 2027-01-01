@@ -17,6 +17,8 @@
 
 import path from "node:path";
 import { checkPromptArg } from "../../security/harness-policy";
+import { commandLineLength, MAX_COMMAND_LINE, paneHost, paneHostArgv } from "../../win32/pane-host";
+import { programName } from "../../win32/shells";
 import { launchArgs, validatePreset, type Preset } from "../presets";
 import { POLICY_MISSING, type HarnessPolicy } from "./policy";
 import { displayCommand, PromptError } from "./quote";
@@ -32,6 +34,8 @@ export interface Initiator {
   run?: { id?: string; root_actor_kind?: "member" | "guest" | "system"; carries_guest_text?: boolean };
 }
 
+export const WINDOWS_BATCH = (cmd: string) => `${cmd} is installed as a batch file FounderOS can't read, and Windows would change a prompt passed through one. Reinstall it with its own installer or with npm.`;
+export const WINDOWS_TOO_LONG = "Windows can't start a program with a prompt this long. Shorten it, or paste it once the agent is open.";
 export const GUEST_REFUSED = "A guest's request can never start an agent on this Mac.";
 export const HARNESSES_OFF = "Agent launches are off here. They run only in the FounderOS app on this Mac, for its owner.";
 
@@ -81,6 +85,8 @@ export interface LaunchPlan {
   argv: string[];
   cwd: string;
   binary: string;
+  /** The harness's process name, for status (T-36). */
+  harness: string;
   /** The binary's sha256, for the launch event (S H5: recorded, never enforced). */
   binarySha256: string | null;
   /** The UUID passed with the preset's session-id args, stored on the session row. */
@@ -98,6 +104,9 @@ export interface PlanDeps {
   loginShell: string;
   cwd: string;
   newUuid: () => string;
+  platform?: string;
+  /** Windows: the program that starts the harness and then the shell. */
+  paneHost?: () => string;
 }
 
 export type PlanResult =
@@ -157,11 +166,22 @@ export async function planLaunch(req: LaunchRequest, preset: Preset, deps: PlanD
     harnessSessionId = preset.session_id_args ? deps.newUuid() : null;
     args = launchArgs(preset, { prompt, sessionId: harnessSessionId });
   }
-  const shell = h4Shell(deps.loginShell);
-  const argv = h4Argv(bin.realpath, args);
+  let shell = h4Shell(deps.loginShell);
+  let argv = h4Argv(bin.realpath, args);
+  let harness = path.basename(bin.realpath);
+  if ((deps.platform ?? process.platform) === "win32") {
+    // The same pane, without a shell in between (win32/pane-host.ts): the
+    // harness gets its arguments as argv, then the pane is the owner's shell.
+    const run = bin.run ?? { file: bin.realpath, prefix: [] };
+    if (/\.(cmd|bat)$/i.test(run.file)) return { ok: false, reason: WINDOWS_BATCH(preset.command), code: "binary" };
+    shell = (deps.paneHost ?? paneHost)();
+    argv = paneHostArgv({ file: run.file, args: [...run.prefix, ...args] }, deps.loginShell);
+    if (commandLineLength(argv) > MAX_COMMAND_LINE) return { ok: false, reason: WINDOWS_TOO_LONG, code: "prompt" };
+    harness = programName(run.file);
+  }
   const typeAfterQuiet = !mode.args && preset.prompt_transport === "stdin" && prompt ? `${prompt}\r` : null;
   return {
     ok: true,
-    plan: { shell, argv, cwd: cwd.realpath, binary: bin.realpath, binarySha256: bin.sha256 ?? null, harnessSessionId, typeAfterQuiet, display: displayCommand(shell, [bin.realpath, ...args]) },
+    plan: { shell, argv, cwd: cwd.realpath, binary: bin.realpath, binarySha256: bin.sha256 ?? null, harness, harnessSessionId, typeAfterQuiet, display: displayCommand(shell, [bin.realpath, ...args]) },
   };
 }

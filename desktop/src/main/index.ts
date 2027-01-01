@@ -60,7 +60,7 @@ import {
   webAppOrigin,
   webUrl,
 } from "./web-target";
-import { resolveApiUrl } from "./api-url";
+import { defaultApiUrl, resolveApiUrl } from "./api-url";
 import { installStoredServerAddress } from "./server-address";
 import {
   developmentRelayPort,
@@ -76,13 +76,20 @@ import { installPermissionHandlers } from "./permissions";
 import { operatorSecretSource, setupW13 } from "./operator/setup";
 import { w13WindowOptions } from "./desktop-window";
 import { CanopyManager, canopyDatabaseUrl } from "./canopy/manager";
-import { sidecarWorkDir } from "./backend/sidecar";
+import { localServerByDefault, readDotenvValue, sidecarWorkDir } from "./backend/sidecar";
+import { ensureServerSecrets, PostgresManager } from "./postgres/manager";
+import { systemWindowsShell, windowsShells, writeShellChoice } from "./win32/shells";
+import { stopBackgroundProcesses } from "./win32/uninstall";
 import { desktopOrigin } from "./desktop-urls";
 import { founderOSTargets } from "./security/browser-local";
 import { installLocalBrowserPartition, localBrowserDiagnostics } from "./security/browser-local-main";
 
-// Handle Squirrel events for Windows installer (only on Windows)
+// Handle Squirrel events for Windows installer (only on Windows): shortcuts
+// on install and update; on uninstall, also the processes that outlive the
+// app. Nothing of the app itself starts then.
+const squirrelEvent = process.platform === "win32" && /^--squirrel-(install|updated|uninstall|obsolete)$/.test(process.argv[1] ?? "");
 if (process.platform === "win32") {
+  if (process.argv[1] === "--squirrel-uninstall") stopBackgroundProcesses({ userData: app.getPath("userData"), resourcesPath: process.resourcesPath });
   try {
     if (require("electron-squirrel-startup")) {
       app.quit();
@@ -90,10 +97,12 @@ if (process.platform === "win32") {
   } catch {
     // electron-squirrel-startup not available, ignore on non-Windows
   }
+  // Notifications, taskbar grouping and the shortcut share one identity.
+  if (app.isPackaged) app.setAppUserModelId("com.squirrel.FounderOS.FounderOS");
 }
 
 // Single instance lock
-const gotTheLock = app.requestSingleInstanceLock();
+const gotTheLock = !squirrelEvent && app.requestSingleInstanceLock();
 
 if (!gotTheLock) {
   app.quit();
@@ -119,6 +128,7 @@ let backendManager: BackendManager | null = null;
 let engineManager: EngineManager | null = null;
 let developmentOAuthRelay: DevelopmentOAuthRelay | null = null;
 let canopyManager: CanopyManager | null = null;
+let postgresManager: PostgresManager | null = null;
 
 // The FounderOS API (Go backend). FOUNDEROS_API_URL, then the address saved
 // from /connect (W15-08), then the dev-local backend http://127.0.0.1:8801.
@@ -126,6 +136,17 @@ let canopyManager: CanopyManager | null = null;
 // request path calls resolveApiUrl(), which follows a newly saved address.
 installStoredServerAddress({ userData: () => app.getPath("userData"), isPackaged: app.isPackaged });
 const API_URL = resolveApiUrl();
+
+// The app's own Postgres (Windows builds carry one). With it, and no other
+// server named, the installed app runs its own server.
+postgresManager = new PostgresManager({
+  resourcesPath: app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources"),
+  userData: app.getPath("userData"),
+  appVersion: app.getVersion(),
+});
+if (localServerByDefault({ env: process.env, isPackaged: app.isPackaged, hasPostgres: postgresManager.isAvailable(), apiUrl: API_URL, defaultApiUrl: defaultApiUrl() })) {
+  process.env.FOUNDEROS_ENABLE_LOCAL_BACKEND = "1";
+}
 
 // Main-process diagnostics for the Electron tests (app.evaluate). They live on
 // the main process's global object, which no page can reach: the renderer is
@@ -369,7 +390,44 @@ function createAppMenu(): void {
     {
       label: "File",
       submenu: [
-        isMac ? { role: "close" } : { role: "quit" },
+        ...(isMac
+          ? [{ role: "close" as const }]
+          : [
+              // What the app menu holds on a Mac.
+              {
+                label: "Settings...",
+                accelerator: "CommandOrControl+,",
+                click: () => getMainWindow()?.webContents.send("navigate", WEB_ROUTES.settings),
+              },
+              {
+                label: "Quick Chat Shortcut (Ctrl+Shift+Space)",
+                type: "checkbox" as const,
+                checked: isQuickChatEnabled(),
+                click: (item: Electron.MenuItem) => setQuickChatEnabled(item.checked),
+              },
+              ...(process.platform === "win32"
+                ? [
+                    {
+                      label: "Terminal Shell",
+                      submenu: windowsShells().map((s) => ({
+                        label: s.label,
+                        type: "radio" as const,
+                        checked: systemWindowsShell() === s.path,
+                        click: () => writeShellChoice(s.id),
+                      })),
+                    },
+                  ]
+                : []),
+              { type: "separator" as const },
+              {
+                // T-08: stop every terminal and the terminal service, then quit.
+                label: "Quit Completely",
+                click: () => {
+                  void (terminalsHandle()?.engine.quitCompletely() ?? Promise.resolve()).finally(() => app.quit());
+                },
+              },
+              { role: "quit" as const },
+            ]),
       ] as Electron.MenuItemConstructorOptions[],
     },
     // Edit menu
@@ -563,6 +621,11 @@ async function initialize(): Promise<void> {
       ...(fs.existsSync(path.join(desktopDir, "index.html")) ? { FOS_DESKTOP_DIR: desktopDir } : {}),
       ...canopy.getBackendEnv(),
     };
+  }, async () => {
+    if (!postgresManager?.isAvailable()) return undefined;
+    const envFile = path.join(sidecarWorkDir(app.getPath("userData")), ".env");
+    ensureServerSecrets(envFile, (key) => process.env[key]?.trim() || readDotenvValue(envFile, key));
+    return postgresManager.start();
   });
 
   // Register IPC handlers FIRST. shell:open-external (used by "Sign in with
@@ -738,7 +801,7 @@ async function initialize(): Promise<void> {
 }
 
 // App lifecycle events
-app.whenReady().then(initialize).catch(console.error);
+if (gotTheLock) app.whenReady().then(initialize).catch(console.error);
 
 // Periodically flush cookies to disk so the session survives even an abrupt
 // termination (so "Remember me" actually keeps you signed in across restarts).
@@ -772,7 +835,9 @@ app.on("activate", () => {
 // first quit is held until cleanup finishes (at most SHUTDOWN_TIMEOUT), then
 // quits again. Without this the bundled engine and the local server outlived
 // the app as orphan processes.
-const SHUTDOWN_TIMEOUT = 10_000;
+// Windows stops three services that each close a database; ending one early
+// would leave it to recover at the next start.
+const SHUTDOWN_TIMEOUT = process.platform === "win32" ? 60_000 : 10_000;
 let shutdownDone = false;
 let shutdownStarted = false;
 
@@ -808,6 +873,9 @@ async function shutdown(): Promise<void> {
   if (backendManager) {
     await backendManager.stop();
   }
+
+  // The server's database, once the server has let go of it
+  await postgresManager?.stop();
 
   // Stop Canopy (W13-33)
   if (canopyManager) {

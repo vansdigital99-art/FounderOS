@@ -28,6 +28,7 @@ import {
   type Conn,
   type HandlerCtx,
 } from "./handlers";
+import { daemonEndpoint } from "./endpoint";
 import { adoptFromFd } from "./Pty";
 import {
   encodeFrame,
@@ -178,17 +179,24 @@ export class Server {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
-    const oldMask = process.umask(0o177);
+    const win = process.platform === "win32";
+    const oldMask = win ? 0 : process.umask(0o177);
     try {
       await new Promise<void>((resolve, reject) => {
         this.server.once("error", reject);
-        this.server.listen(this.opts.socketPath, () => {
+        this.server.listen(daemonEndpoint(this.opts.socketPath, this.opts.token), () => {
           this.server.off("error", reject);
           resolve();
         });
       });
     } finally {
-      process.umask(oldMask);
+      if (!win) process.umask(oldMask);
+    }
+    if (win) {
+      // The pipe has no file; the marker says a daemon listens, and which.
+      fs.writeFileSync(this.opts.socketPath, String(process.pid));
+      this.log({ t: "listening" });
+      return;
     }
     // Owner only. The socket's mode and the token together are the boundary.
     fs.chmodSync(this.opts.socketPath, 0o600);
@@ -258,6 +266,9 @@ export class Server {
    * every live PTY master fd, wait for its ack, then exit.
    */
   async prepareUpgrade(): Promise<{ ok: true; successorPid: number } | { ok: false; reason: string }> {
+    // A ConPTY belongs to the process that made it and can't be handed on.
+    // On Windows the supervisor replaces an idle daemon and keeps a busy one.
+    if (process.platform === "win32") return { ok: false, reason: "terminals can't move to another process on Windows" };
     const liveSessions = [...this.store.all()].filter((s) => !s.exited);
     const fdIndexBySessionId = new Map<string, number>();
     // Successor stdio: [0] ignore, [1] [2] inherit (the log), [3] ipc,

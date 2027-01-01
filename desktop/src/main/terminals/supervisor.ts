@@ -20,9 +20,15 @@
 //   its SHA-256 must equal the value compiled into main before it runs.
 // - Env: the daemon itself gets T-10's allowlist env (S-H-02).
 //
+// - Windows: a named pipe in place of the socket (pty-daemon/endpoint.ts),
+//   with a marker file at the socket path; the run folder's ACL (this user
+//   and SYSTEM only) in place of modes and uids; and no handoff, since a
+//   ConPTY can't change process: an older daemon is replaced once it has no
+//   live terminal, and kept until then.
+//
 // No electron import, so the unit tests run under plain Node.
 
-import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { execFileSync, spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -30,6 +36,7 @@ import path from "node:path";
 import { compareVersions, PTY_DAEMON_VERSION } from "../pty-daemon/protocol";
 import { DaemonClient, DaemonError } from "./client";
 import { buildSessionEnv } from "./env";
+import { system32 } from "../win32/spawn";
 
 export const DEFAULT_SOCKET = path.join(os.homedir(), "FounderOS", "run", "pty.sock");
 export const NOT_OPERATOR = "Local terminals open only in the FounderOS app on this Mac, for its owner.";
@@ -57,6 +64,26 @@ export function daemonPaths(socket = process.env.FOS_PTY_DAEMON_SOCKET?.trim() |
   return { socket: s, runDir, token: path.join(runDir, "pty.token"), log: path.join(runDir, "pty-daemon.log") };
 }
 
+const WIN = process.platform === "win32";
+
+const locked = new Set<string>();
+/** Windows: only this user and SYSTEM may open the run folder or anything in it. */
+function lockRunDir(dir: string): void {
+  if (locked.has(dir)) return;
+  const user = os.userInfo().username;
+  const domain = process.env.USERDOMAIN?.trim();
+  try {
+    execFileSync(
+      system32("icacls.exe"),
+      [dir, "/inheritance:r", "/grant:r", `${domain ? `${domain}\\` : ""}${user}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"],
+      { windowsHide: true, stdio: "ignore", timeout: 10_000 },
+    );
+  } catch {
+    throw new SupervisorError("The terminal service's folder couldn't be made private to you.", "run_dir");
+  }
+  locked.add(dir);
+}
+
 const uid = (): number | null => (typeof process.getuid === "function" ? process.getuid() : null);
 
 /** Creates the run folder 0700, or checks the one there (S §6). */
@@ -75,6 +102,7 @@ export function ensureRunDir(dir: string): void {
   }
   if (st.isSymbolicLink()) throw new SupervisorError("The terminal service's folder is a symlink; it won't start there.", "run_dir");
   if (!st.isDirectory()) throw new SupervisorError("The terminal service's folder isn't a folder.", "run_dir");
+  if (WIN) return lockRunDir(dir);
   const me = uid();
   if (me !== null && st.uid !== me) throw new SupervisorError("The terminal service's folder belongs to another user.", "run_dir");
   if ((st.mode & 0o777) !== 0o700) throw new SupervisorError("The terminal service's folder must be private to you (mode 700).", "run_dir");
@@ -87,7 +115,7 @@ export function ensureToken(file: string): Buffer {
     if (!st.isFile()) throw new SupervisorError("The terminal service's token isn't a regular file.", "token");
     const me = uid();
     if (me !== null && st.uid !== me) throw new SupervisorError("The terminal service's token belongs to another user.", "token");
-    if ((st.mode & 0o077) !== 0) throw new SupervisorError("The terminal service's token is readable by others.", "token");
+    if (!WIN && (st.mode & 0o077) !== 0) throw new SupervisorError("The terminal service's token is readable by others.", "token");
     const hex = fs.readFileSync(file, "utf8").trim();
     if (/^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, "hex");
     throw new SupervisorError("The terminal service's token file is damaged.", "token");
@@ -116,12 +144,21 @@ export function checkSocketPath(socket: string): "absent" | "socket" {
   if (st.isSymbolicLink()) throw new SupervisorError("The terminal service's socket is a symlink; refusing it.", "socket");
   const me = uid();
   if (me !== null && st.uid !== me) throw new SupervisorError("The terminal service's socket belongs to another user; refusing it.", "socket");
-  if (!st.isSocket()) throw new SupervisorError("Something that isn't a socket is at the terminal service's path; refusing it.", "socket");
+  if (WIN ? !st.isFile() : !st.isSocket()) throw new SupervisorError("Something that isn't a socket is at the terminal service's path; refusing it.", "socket");
   return "socket";
 }
 
 export function sha256File(file: string): string {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export type Spawner = (cmd: string, args: string[], o: SpawnOptions) => Pick<ChildProcess, "pid" | "unref" | "on">;
@@ -246,6 +283,14 @@ export class Supervisor {
       if (r.ok) return c;
       if (r.code === "EVERSION") {
         // Another protocol: only the update path is open. Hand off.
+        if (WIN) {
+          // It took our token, so the marker's pid is our own older daemon.
+          const pid = Number(fs.readFileSync(this.opts.paths.socket, "utf8"));
+          c.end();
+          this.opts.log?.("[terminals] replacing a terminal service this build can't talk to");
+          await this.endDaemon(pid);
+          return null;
+        }
         await this.upgrade(c);
         return this.waitForHello(token, 10_000);
       }
@@ -279,7 +324,20 @@ export class Supervisor {
   private async adopt(c: DaemonClient): Promise<DaemonClient> {
     const mine = this.opts.version ?? PTY_DAEMON_VERSION;
     const running = c.ack?.daemonVersion ?? "0";
-    if (compareVersions(running, mine) < 0) {
+    if (WIN && compareVersions(running, mine) < 0) {
+      if ((await c.list()).some((s) => s.alive !== false)) {
+        this.opts.log?.(`[terminals] terminal service ${running} keeps running until its terminals close`);
+      } else {
+        this.opts.log?.(`[terminals] replacing the terminal service ${running} -> ${mine}`);
+        const pid = c.ack?.daemonPid ?? 0;
+        c.end();
+        await this.endDaemon(pid);
+        this.start();
+        const next = await this.waitForHello(ensureToken(this.opts.paths.token), 10_000);
+        if (!next) throw new SupervisorError("The terminal service didn't come back after the update.", "upgrade");
+        c = next;
+      }
+    } else if (compareVersions(running, mine) < 0) {
       this.opts.log?.(`[terminals] updating the terminal service ${running} -> ${mine}`);
       await this.upgrade(c);
       const token = ensureToken(this.opts.paths.token);
@@ -313,7 +371,7 @@ export class Supervisor {
     const node = this.runtime();
     const { paths } = this.opts;
     const logFd = fs.openSync(paths.log, "a", 0o600);
-    fs.fchmodSync(logFd, 0o600);
+    if (!WIN) fs.fchmodSync(logFd, 0o600);
     const env = buildSessionEnv({
       parent: this.opts.parentEnv,
       shell: this.opts.shell(),
@@ -322,11 +380,25 @@ export class Supervisor {
     const args = [bundle, `--socket=${paths.socket}`, `--token-file=${paths.token}`];
     if (this.opts.idleMs) args.push(`--idle-ms=${this.opts.idleMs}`);
     const spawn = this.opts.spawn ?? (nodeSpawn as unknown as Spawner);
-    const child = spawn(node, args, { detached: true, stdio: ["ignore", logFd, logFd], env, cwd: paths.runDir });
+    const child = spawn(node, args, { detached: true, windowsHide: true, stdio: ["ignore", logFd, logFd], env, cwd: paths.runDir });
     fs.closeSync(logFd);
     child.on("error", () => this.opts.log?.("[terminals] the terminal service failed to start"));
     child.unref();
     this.spawned++;
+  }
+
+  /** Windows: end a daemon that has no terminal left, and clear its marker. */
+  private async endDaemon(pid: number): Promise<void> {
+    if (Number.isInteger(pid) && pid > 4) {
+      try {
+        process.kill(pid);
+      } catch {
+        // Already gone.
+      }
+      const until = Date.now() + 5000;
+      while (Date.now() < until && pidAlive(pid)) await new Promise((r) => setTimeout(r, 50));
+    }
+    fs.rmSync(this.opts.paths.socket, { force: true });
   }
 
   /**
@@ -350,6 +422,7 @@ export class Supervisor {
     }
     c.end();
     this.client = null;
+    if (WIN) return this.endDaemon(pid ?? 0);
     if (pid && pid > 1) {
       try {
         process.kill(pid, "SIGTERM");

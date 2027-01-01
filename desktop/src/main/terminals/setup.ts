@@ -19,6 +19,10 @@ import { resolveFounderOSHomeDir } from "../ipc";
 import { TerminalEngine } from "./engine";
 import { buildSessionEnv, readServerEnvKeys } from "./env";
 import { commandOnPath, registerTermIpc } from "./ipc";
+import { usePaneHost } from "../win32/pane-host";
+import { useProcessHelper } from "../win32/process-table";
+import { useShellChoiceFile } from "../win32/shells";
+import { ownEnvNames } from "../win32/user-env";
 import { daemonPtyCore } from "./local-core";
 import { PortPoller, type DetectedPort } from "./ports/scanner";
 import { SEED_PRESETS } from "./presets";
@@ -39,6 +43,7 @@ import { importSources, registerImportIpc } from "./importer/ipc";
 
 declare const __FOS_PTY_DAEMON_SHA256__: string | null | undefined;
 
+const NODE = process.platform === "win32" ? "node.exe" : "node";
 const target = `${process.platform}-${process.arch}`;
 
 /**
@@ -68,13 +73,13 @@ function bundlePath(): string {
  */
 function nodePath(): string | null {
   const staged = app.isPackaged
-    ? path.join(process.resourcesPath, "pty-daemon", target, "node")
-    : path.join(app.getAppPath(), "resources", "pty-daemon", target, "node");
+    ? path.join(process.resourcesPath, "pty-daemon", target, NODE)
+    : path.join(app.getAppPath(), "resources", "pty-daemon", target, NODE);
   if (fs.existsSync(staged) || app.isPackaged) return staged;
   const env = process.env.FOS_PTY_DAEMON_NODE?.trim();
   if (env && path.isAbsolute(env)) return env;
   for (const d of terminalPath().split(path.delimiter)) {
-    const c = path.join(d, "node");
+    const c = path.join(d, NODE);
     try {
       fs.accessSync(c, fs.constants.X_OK);
       return c;
@@ -111,6 +116,12 @@ export function setupTerminals(opts: {
   const compiled = typeof __FOS_PTY_DAEMON_SHA256__ === "string" ? __FOS_PTY_DAEMON_SHA256__ : null;
   const expected = devOverride("FOS_PTY_DAEMON_SHA256") ?? compiled;
   const idle = Number(process.env.FOS_PTY_DAEMON_IDLE_MS);
+  if (process.platform === "win32") {
+    const resources = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources");
+    useShellChoiceFile(path.join(app.getPath("userData"), "terminal-shell.json"));
+    useProcessHelper(() => path.join(resources, "bin", target, "fos-ps.exe"));
+    usePaneHost(nodePath);
+  }
   const supervisor = new Supervisor({
     paths: daemonPaths(),
     bundle: bundlePath,
@@ -126,7 +137,7 @@ export function setupTerminals(opts: {
   });
   const engine = new TerminalEngine({
     supervisor,
-    env: ({ shell, workspace }) => buildSessionEnv({ parent: process.env, shell, serverEnvKeys: serverEnvKeys(), workspace }),
+    env: ({ shell, workspace }) => buildSessionEnv({ parent: process.env, shell, serverEnvKeys: serverEnvKeys(), workspace, ownNames: ownEnvNames() }),
     loginShell: systemLoginShell,
   });
   installPtyCore(daemonPtyCore(engine));

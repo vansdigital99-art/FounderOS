@@ -26,6 +26,7 @@ import type { WorkspaceVars } from "./env";
 import { checkShellCwd } from "../security/harness-policy";
 import { harnessesEnabled, HARNESSES_OFF, planLaunch, refusalReason } from "./harness/launch";
 import type { HarnessAudit, HarnessPolicy } from "./harness/policy";
+import { windowsCandidates } from "../win32/npm-shim";
 import { forkPlan, resumePlan } from "./harness/resume";
 import type { DetectedPort, PortPoller } from "./ports/scanner";
 import { SEED_PRESETS, type Preset } from "./presets";
@@ -329,7 +330,7 @@ export function registerTermIpc(ipc: TrustedIpc, deps: TermIpcDeps): TermIpcHand
         workspaceId,
         workspace: workspaceVars(p.cwd),
         presetId: preset.id,
-        harness: path.basename(p.binary),
+        harness: p.harness,
         harnessSessionId: p.harnessSessionId,
         title: preset.label,
         origin: "term",
@@ -357,7 +358,7 @@ export function registerTermIpc(ipc: TrustedIpc, deps: TermIpcDeps): TermIpcHand
     const o = (raw ?? {}) as { presetId?: unknown; prompt?: unknown; workspaceId?: unknown; confirmBinary?: unknown };
     if (o.prompt !== undefined && typeof o.prompt !== "string") throw new Error("The prompt must be text.");
     const wsId = typeof o.workspaceId === "string" && ID.test(o.workspaceId) ? o.workspaceId : null;
-    const confirm = typeof o.confirmBinary === "string" && o.confirmBinary.startsWith("/") ? o.confirmBinary : undefined;
+    const confirm = typeof o.confirmBinary === "string" && path.isAbsolute(o.confirmBinary) ? o.confirmBinary : undefined;
     try {
       return await launch(event, raw, presetById(o.presetId), await cwdFor(raw), wsId, o.prompt as string | undefined, undefined, confirm);
     } catch (e) {
@@ -429,6 +430,7 @@ export function registerTermIpc(ipc: TrustedIpc, deps: TermIpcDeps): TermIpcHand
 /** A preset's command is installed when it resolves on the terminal PATH (display only; launches use S's resolver). */
 export function commandOnPath(command: string, pathDirs: string[]): boolean {
   if (path.isAbsolute(command)) return fs.existsSync(command);
+  if (process.platform === "win32") return pathDirs.some((d) => windowsCandidates(command).some((c) => fs.existsSync(path.join(d, c))));
   return pathDirs.some((d) => {
     try {
       fs.accessSync(path.join(d, command), fs.constants.X_OK);

@@ -9,7 +9,6 @@
 // opens; waiting when its status turns needs_attention or finished (PTY
 // signals only, T-36); exited when the session ends.
 
-import path from "node:path";
 import type { TerminalEngine } from "../engine";
 import type { WorkspaceVars } from "../env";
 import type { Preset } from "../presets";
@@ -102,7 +101,7 @@ export function createHarnessLauncher(d: LauncherDeps): HarnessLauncher {
           workspaceId: r.term_workspace_id,
           workspace: where.vars,
           presetId: preset.id,
-          harness: path.basename(plan.plan.binary),
+          harness: plan.plan.harness,
           harnessSessionId: plan.plan.harnessSessionId,
           title: preset.label,
           origin: "term",

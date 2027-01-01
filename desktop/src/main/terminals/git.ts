@@ -5,6 +5,7 @@
 // projects, worktrees, the importer's disk source and the detector.
 
 import { execFile } from "node:child_process";
+import path from "node:path";
 
 export const GIT_HARDENING = ["-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"] as const;
 
@@ -24,7 +25,17 @@ export interface GitOptions {
 
 // The env git runs with: enough to find itself and the user's identity, and
 // nothing FounderOS holds.
-export function gitEnv(o: { home: string; path?: string }): Record<string, string> {
+export function gitEnv(o: { home: string; path?: string }, platform: string = process.platform): Record<string, string> {
+  if (platform === "win32") {
+    // Git for Windows sits wherever PATH says, needs Windows' own variables to
+    // start, and keeps its CA bundle, line-ending rule and credential manager
+    // in its system config, so that one is read. GIT_HARDENING's -c settings
+    // win over every config file.
+    const keep = ["SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "TEMP", "TMP"];
+    const env: Record<string, string> = {};
+    for (const k of keep) if (process.env[k]) env[k] = process.env[k]!;
+    return { ...env, HOME: o.home, PATH: o.path ?? process.env.PATH ?? "", GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_OPTIONAL_LOCKS: "0", LANG: "C", LC_ALL: "C" };
+  }
   return {
     HOME: o.home,
     PATH: o.path ?? "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
@@ -73,7 +84,8 @@ export function parseWorktreeList(out: string): WorktreeEntry[] {
   for (const line of out.split("\n")) {
     if (line.startsWith("worktree ")) {
       if (cur) entries.push(cur);
-      cur = { path: line.slice("worktree ".length), head: null, branch: null, bare: false, prunable: false };
+      // Git prints forward slashes on Windows too.
+      cur = { path: process.platform === "win32" ? path.win32.normalize(line.slice("worktree ".length)) : line.slice("worktree ".length), head: null, branch: null, bare: false, prunable: false };
     } else if (!cur) {
       continue;
     } else if (line.startsWith("HEAD ")) {

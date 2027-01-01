@@ -11,10 +11,14 @@ import path from "node:path";
 import { resolveApiUrl, SESSION_COOKIE_NAME } from "../api-url";
 import type { TrustedIpc } from "../ipc/sender";
 import * as local from "./local";
+import { terminalPath } from "../terminal/env";
+import { windowsWatcherService } from "../win32/watcher-task";
+
+const WIN = process.platform === "win32";
 
 function run(cmd: string, args: string[], cwd?: string, timeout = 20_000): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout, cwd, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { windowsHide: true, timeout, cwd, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === "number" ? Number((err as { code: number }).code) : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr || (err && !stdout ? err.message : "")) });
     });
@@ -22,6 +26,7 @@ function run(cmd: string, args: string[], cwd?: string, timeout = 20_000): Promi
 }
 
 function agentPath(): string {
+  if (WIN) return terminalPath();
   return [path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
 }
 
@@ -30,6 +35,7 @@ function agentPath(): string {
 function watcherSource(): string | null {
   const candidates = [
     process.env.FOS_WATCHER_BIN,
+    WIN ? path.join(app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources"), "bin", `win32-${process.arch}`, "fos-watcher.exe") : undefined,
     app.isPackaged ? path.join(process.resourcesPath, "bin", "fos-watcher") : path.join(app.getAppPath(), "resources", "bin", "fos-watcher"),
   ];
   for (const c of candidates) {
@@ -49,8 +55,10 @@ async function devBuild(paths: local.WorkerPaths): Promise<void> {
 }
 
 function deps(): local.Deps {
+  const paths = local.pathsFor(os.homedir());
   return {
-    paths: local.pathsFor(os.homedir()),
+    ...(WIN ? { service: windowsWatcherService(paths.watcherPath), platform: "windows" as const } : {}),
+    paths,
     uid: typeof process.getuid === "function" ? process.getuid() : 501,
     launchctl: process.env.FOS_LAUNCHCTL || "/bin/launchctl",
     watcherSource: watcherSource(),
@@ -59,9 +67,11 @@ function deps(): local.Deps {
   };
 }
 
-function macOnly(): void {
-  if (process.platform !== "darwin") {
-    throw new Error("This Mac setup runs on macOS only.");
+const supported = process.platform === "darwin" || WIN;
+
+function supportedOnly(): void {
+  if (!supported) {
+    throw new Error("Studio work on this computer runs on macOS and Windows only.");
   }
 }
 
@@ -79,13 +89,13 @@ const unsupported: local.WorkerStatus = {
 
 export function setupWorkerHandlers(ipc: TrustedIpc): void {
   ipc.handle("worker:install-local", async (_event, input: unknown) => {
-    macOnly();
+    supportedOnly();
     const d = deps();
     await devBuild(d.paths);
     return local.installLocal(input, { ...d, watcherSource: watcherSource() });
   });
   ipc.handle("worker:register-local", async (_event, input: unknown) => {
-    macOnly();
+    supportedOnly();
     const d = deps();
     await devBuild(d.paths);
     const apiUrl = resolveApiUrl();
@@ -101,11 +111,11 @@ export function setupWorkerHandlers(ipc: TrustedIpc): void {
     });
   });
   ipc.handle("worker:status", async () => {
-    if (process.platform !== "darwin") return unsupported;
+    if (!supported) return unsupported;
     return local.status(deps());
   });
   ipc.handle("worker:uninstall", async () => {
-    macOnly();
+    supportedOnly();
     return local.uninstall(deps());
   });
 }

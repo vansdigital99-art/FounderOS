@@ -8,6 +8,9 @@
 
 import crypto from "node:crypto";
 import path from "node:path";
+import { paneHost, paneHostArgv } from "../win32/pane-host";
+import { findGitBash } from "../win32/shells";
+import { system32 } from "../win32/spawn";
 import { resolveConfig, type ConfigReader, type Phase, type ResolvedConfig, type ScriptCommand } from "./config/resolve";
 
 export interface ScriptPreview {
@@ -36,8 +39,24 @@ export function previewScripts(reader: ConfigReader): ScriptPreview {
 // so the output stays visible. The commands are the repo's own, approved by
 // hash; nothing from a prompt or a page is in them.
 export function scriptProgram(shell: string, commands: readonly ScriptCommand[]): string[] {
+  if (process.platform === "win32") return windowsScriptProgram(shell, commands, findGitBash(), paneHost());
   const parts = commands.map((c) => (c.cwd ? `(cd ${posix(c.cwd)} && ${c.command})` : `(${c.command})`));
   return [shell, "-l", "-c", `${parts.join(" && ")}; exec "$SHELL" -l`];
+}
+
+// Windows: the commands are written for a Unix shell (`&&`, `./setup.sh`,
+// $VARS), so Git Bash runs them when Git for Windows is installed, which a
+// project's checkout nearly always means; otherwise cmd.exe does. Either way
+// the pane then becomes the owner's own shell (win32/pane-host.ts).
+export function windowsScriptProgram(shell: string, commands: readonly ScriptCommand[], bash: string | null, host: string): string[] {
+  const run = bash
+    ? { file: bash, args: ["--login", "-c", commands.map((c) => (c.cwd ? `(cd ${posix(c.cwd)} && ${c.command})` : `(${c.command})`)).join(" && ")] }
+    : {
+        file: system32("cmd.exe"),
+        args: ["/d", "/s", "/c", `"${commands.map((c) => (c.cwd ? `(pushd "${c.cwd.replace(/["%]/g, "")}" && ${c.command} && popd)` : `(${c.command})`)).join(" && ")}"`],
+        verbatim: true,
+      };
+  return [host, ...paneHostArgv(run, shell)];
 }
 
 function posix(s: string): string {

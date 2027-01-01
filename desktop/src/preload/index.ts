@@ -15,7 +15,7 @@ import type { FosLocalFs, FosLocalPty, FosTerm } from "./fos-types";
 // (ipc/sender.ts, W01-SEC-05e).
 
 // window.fos.worker: install the FounderOS watcher on this Mac (M06 6.4 step 2,
-// M06-U05). Exposed on macOS only, so the Add a Mac dialog shows its This Mac
+// M06-U05). Exposed on macOS and Windows only, so the Add a Mac dialog shows its This Mac
 // tab only where it can work. The token goes to the main process, which
 // writes it to worker.json (0600); no method ever returns it, except
 // registerLocal, once, for the dialog to show once.
@@ -49,9 +49,9 @@ function invoke(channel: (typeof FOS_INVOKE_CHANNELS)[number], ...args: unknown[
 
 // window.fos: FounderOS's own bridge. apiUrl is the shell's runtime
 // FOUNDEROS_API_URL (web/src/api/config.ts uses it before its build value);
-// worker is "This Mac" (M06-U05), macOS only.
+// worker is "This Mac" (M06-U05), and "This PC" on Windows.
 let worker: FosWorkerBridge | undefined;
-if (process.platform === "darwin") {
+if (process.platform === "darwin" || process.platform === "win32") {
   worker = {
     installLocal: (a) => invoke("worker:install-local", { token: a?.token, apiUrl: a?.apiUrl }),
     registerLocal: (a) =>

@@ -13,7 +13,11 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { winListeners, winProcesses, type WinProcess } from "../../win32/process-table";
+import { programName } from "../../win32/shells";
 
+// Windows (FounderOS): the same scan, from win32/process-table.ts.
+const WIN = process.platform === "win32";
 const execFileAsync = promisify(execFile);
 const EXEC_TIMEOUT_MS = 5_000;
 
@@ -40,7 +44,9 @@ export interface DetectedPort extends PortInfo {
   preview: boolean;
 }
 
+let names: WinProcess[] = [];
 export async function readProcessTable(): Promise<ProcessTableEntry[]> {
+  if (WIN) return (names = await winProcesses());
   const { stdout } = await execFileAsync("ps", ["-A", "-o", "pid=,ppid="], { maxBuffer: 10 * 1024 * 1024, timeout: EXEC_TIMEOUT_MS });
   return parseProcessTable(stdout);
 }
@@ -109,6 +115,10 @@ export function parseLsof(output: string, pids: ReadonlySet<number>): PortInfo[]
 
 export async function listeningPortsForPids(pids: number[]): Promise<PortInfo[]> {
   if (pids.length === 0) return [];
+  if (WIN) {
+    const byPid = new Map(names.map((p) => [p.pid, programName(p.name)]));
+    return (await winListeners(pids)).map((l) => ({ ...l, processName: byPid.get(l.pid) ?? "" }));
+  }
   try {
     const { stdout } = await execFileAsync("lsof", ["-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-P", "-n"], {
       maxBuffer: 10 * 1024 * 1024,

@@ -20,7 +20,9 @@ import { StringDecoder } from "node:string_decoder";
 import { clampCols, clampRows } from "../pty-daemon/protocol";
 import type { DaemonClient, OutputEvent } from "./client";
 import type { WorkspaceVars } from "./env";
+import { winForeground } from "../win32/process-table";
 import { ShellReady, SLOW_SHELL_MESSAGE } from "./shell-ready";
+import { programName, windowsShellArgs } from "../win32/shells";
 import { parseForegroundTable, StatusClassifier, type TermStatus } from "./status/classify";
 import type { Supervisor } from "./supervisor";
 
@@ -186,7 +188,7 @@ export class TerminalEngine {
       exitCode: null,
       startedAt: this.now(),
       sinks: new Map(),
-      ready: o.typeWhenReady ? new ShellReady({ shellName: shell.split("/").pop() }) : null,
+      ready: o.typeWhenReady ? new ShellReady({ shellName: programName(shell) }) : null,
     };
     this.recs.set(id, rec);
     if (rec.ready && o.typeWhenReady) {
@@ -450,7 +452,7 @@ export class TerminalEngine {
   async statusTick(): Promise<void> {
     const live = [...this.recs.values()].filter((r) => !r.exited);
     const harnessed = live.filter((r) => r.harness);
-    const fg = harnessed.length > 0 ? await (this.deps.foreground ?? psForeground)(harnessed.map((r) => r.pid)) : new Map<number, string[] | null>();
+    const fg = harnessed.length > 0 ? await (this.deps.foreground ?? (process.platform === "win32" ? winForeground : psForeground))(harnessed.map((r) => r.pid)) : new Map<number, string[] | null>();
     const now = this.now();
     for (const r of live) {
       if (r.exited) continue;
@@ -461,6 +463,7 @@ export class TerminalEngine {
 }
 
 function loginArgs(shell: string): string[] {
+  if (process.platform === "win32") return windowsShellArgs(shell);
   const n = shell.split("/").pop() ?? "";
   if (n === "fish") return ["--login"];
   if (n === "zsh" || n === "bash" || n === "sh") return ["-l"];
