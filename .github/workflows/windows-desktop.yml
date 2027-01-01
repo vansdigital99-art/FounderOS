@@ -225,7 +225,7 @@ jobs:
       - name: Server module tests
         working-directory: desktop/backend-go
         run: |
-          go test -json -count=1 -p 4 -timeout 25m ./internal/founderos/... > "$RUNNER_TEMP/server-tests.json" || code=$?
+          go test -json -count=1 -p 3 -timeout 25m ./internal/founderos/... > "$RUNNER_TEMP/server-tests.json" || code=$?
           node ../scripts/go-test-report.mjs "$RUNNER_TEMP/server-tests.json" | tee -a "$GITHUB_STEP_SUMMARY"
           exit ${code:-0}
       - if: always()
