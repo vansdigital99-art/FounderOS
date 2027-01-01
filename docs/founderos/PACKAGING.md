@@ -48,6 +48,20 @@ The bundled engine always runs with `OPTIMAL_AUTH_REQUIRED=true` (SPEC §6.8). I
 
 Quitting stops both processes: quit waits for cleanup (up to 10 s).
 
+## Windows
+
+The installer is `FounderOS-Setup-x64.exe` (Squirrel.Windows, per user, no administrator). `.github/workflows/windows-desktop.yml` builds it on GitHub's `windows-latest` and tests it on a second, clean runner (`desktop/tests/windows/installed.mjs`); download it from the run's `FounderOS-Windows-Installer` artifact. Nothing heavy has to run on your own PC.
+
+- **Where things go.** The program is in `%LOCALAPPDATA%\FounderOS`, and updates and uninstalls replace it. Your data is in `%APPDATA%\FounderOS` (database, its backups, the server's keys and files, the engine's memory) and `%USERPROFILE%\FounderOS` (terminals, worktrees). Uninstalling keeps your data; delete those two folders yourself to remove it.
+- **Its own server and database.** The package carries PostgreSQL 18 with pgvector (`desktop/scripts/stage-postgres.sh`), and the app runs its own server on it by default. Set `FOUNDEROS_API_URL`, or save a server address in the app, to use another server; `DATABASE_URL` to use another Postgres; `FOUNDEROS_ENABLE_LOCAL_BACKEND=0` to run none. Before a new app version first opens the database it copies it to `postgres\backups` (the last two are kept), and it won't go on without that copy. It never deletes or recreates a database to get past an error.
+- **Terminals.** File, Terminal Shell picks PowerShell 7, Windows PowerShell, Git Bash or Command Prompt, whichever are installed (`FOS_TERMINAL_SHELL` overrides it: `pwsh`, `powershell`, `git-bash`, `cmd`). An update can't hand a running terminal to the new version as it does on a Mac, so the old service keeps them until they end.
+- **Studio worker.** Add a PC installs the watcher in `%LOCALAPPDATA%\FounderOS Worker` and a scheduled task, `FounderOS\Watcher`, for your user.
+- **Signing.** The installer is unsigned until `WINDOWS_CERT_FILE` (a .pfx) and `WINDOWS_CERT_PASSWORD` are set at `npm run make`. Windows SmartScreen shows "Windows protected your PC" for an unsigned download: More info, then Run anyway. A standard (OV) certificate or Azure Trusted Signing removes "unknown publisher", and the warning goes as the file gains reputation.
+- **Updates.** `FOUNDEROS_UPDATE_URL` is a folder holding `RELEASES` and the `.nupkg` files from `out/make/squirrel.windows/x64`.
+- **Not in it.** Canopy: its release needs `erlexec`, which has no Windows support.
+
+To build it on a PC of your own: Git for Windows, Node 22, Go, Visual Studio Build Tools with C++ and CMake, Erlang 28 and Elixir 1.19, then `npm ci`, `npm run build:all` and `npx electron-forge make` in `desktop/`.
+
 ## CORS
 
 The renderer's origin is `app://localhost`. The Go config's default `ALLOWED_ORIGINS` includes it, `desktop/backend-go/.env.example` lists it, and `scripts/dev-local.sh` adds it to a dev `.env` that lacks it. `internal/config/desktop_origin_test.go` and `internal/middleware/cors_desktop_test.go` cover it.

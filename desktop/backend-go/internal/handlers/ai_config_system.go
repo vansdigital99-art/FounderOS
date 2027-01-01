@@ -192,6 +192,9 @@ func getSystemMemory() (total int64, available int64) {
 			available = (freePages + inactivePages) * pageSize / (1024 * 1024 * 1024)
 		}
 
+	case "windows":
+		total, available = windowsMemoryGB()
+
 	case "linux":
 		// Read /proc/meminfo on Linux
 		content, err := os.ReadFile("/proc/meminfo")

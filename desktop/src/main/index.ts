@@ -626,8 +626,15 @@ async function initialize(): Promise<void> {
   }, async () => {
     if (!postgresManager?.isAvailable()) return undefined;
     const envFile = path.join(sidecarWorkDir(app.getPath("userData")), ".env");
-    ensureServerSecrets(envFile, (key) => process.env[key]?.trim() || readDotenvValue(envFile, key));
-    return postgresManager.start();
+    const set = (key: string) => process.env[key]?.trim() || readDotenvValue(envFile, key);
+    ensureServerSecrets(envFile, set);
+    // What the server would otherwise take from a development checkout.
+    const defaults: Record<string, string> = {
+      FOS_STORAGE_DIR: path.join(sidecarWorkDir(app.getPath("userData")), "storage"),
+      BASE_URL: API_URL,
+    };
+    const unset = Object.fromEntries(Object.entries(defaults).filter(([key]) => !set(key)));
+    return { ...unset, ...(await postgresManager.start()) };
   });
 
   // Register IPC handlers FIRST. shell:open-external (used by "Sign in with

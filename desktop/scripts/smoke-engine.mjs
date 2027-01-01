@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Starts the staged OptimalEngine release the way the app does
-// (src/main/engine/launch.ts), checks that it answers 200 with its key and 401
-// without, writes and reads through its API after a restart, and stops it.
+// (src/main/engine/manager.ts and, on Windows, distribution.ts), checks that it
+// answers 200 with its key and 401 without, stops it, and does it again on the
+// same data.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -29,6 +30,16 @@ const env = {
   OPTIMAL_BOOTSTRAP_KEY: key,
   OPTIMAL_BOOTSTRAP_SCOPES: "*",
   OPTIMAL_BOOTSTRAP_WORKSPACES: "*",
+  ...(win
+    ? {
+        ERL_EPMD_PORT: "24370",
+        ERL_EPMD_ADDRESS: "127.0.0.1",
+        ERL_AFLAGS: "-kernel inet_dist_use_interface {127,0,0,1}",
+        RELEASE_DISTRIBUTION: "name",
+        RELEASE_NODE: "optimal_smoke@127.0.0.1",
+        RELEASE_COOKIE: "c".repeat(64),
+      }
+    : {}),
 };
 const release = (command) =>
   win
