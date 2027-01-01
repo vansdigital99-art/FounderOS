@@ -30,6 +30,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -232,10 +233,20 @@ func Plist(bin, home string) string {
 `
 }
 
-// Install writes the LaunchAgent and (unless load is false) loads it.
+// Install writes the LaunchAgent and (unless load is false) loads it. On
+// Windows it is a scheduled task of the same schedule for this user.
 func Install(home, bin string, load bool) (string, error) {
 	if _, err := LoadConfig(home); err != nil {
 		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		const task = `FounderOS\Usage Push`
+		if load {
+			if out, err := exec.Command("schtasks", "/Create", "/F", "/SC", "MINUTE", "/MO", "15", "/TN", task, "/TR", `"`+bin+`" --once`).CombinedOutput(); err != nil {
+				return task, fmt.Errorf("schtasks: %v: %s", err, strings.TrimSpace(string(out)))
+			}
+		}
+		return task, nil
 	}
 	dir := filepath.Join(home, "Library", "LaunchAgents")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -260,15 +271,12 @@ func readToken(in *os.File) (string, error) {
 	tty := fi != nil && fi.Mode()&os.ModeCharDevice != 0
 	if tty {
 		fmt.Fprint(os.Stderr, "Reporter token: ")
-		off := exec.Command("stty", "-echo")
-		off.Stdin = in
-		_ = off.Run()
+		restore := hideInput(in)
 		defer func() {
-			on := exec.Command("stty", "echo")
-			on.Stdin = in
-			_ = on.Run()
+			restore()
 			fmt.Fprintln(os.Stderr)
 		}()
+
 	}
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
