@@ -146,7 +146,13 @@ const call = (method, url, body) =>
         headers["idempotency-key"] = crypto.randomUUID();
         headers["x-csrf-token"] = (await (await fetch("/api/v1/auth/csrf", { credentials: "include" })).json()).csrf_token;
       }
-      const r = await fetch(u, { method: m, headers, credentials: "include", body: b ? JSON.stringify(b) : undefined });
+      const send = () => fetch(u, { method: m, headers, credentials: "include", body: b ? JSON.stringify(b) : undefined });
+      let r = await send();
+      // As the app's own reads do (web/src/api/client.ts).
+      for (let i = 0; i < 2 && r.status === 429 && m === "GET"; i++) {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        r = await send();
+      }
       const t = await r.text();
       let json = null;
       try {

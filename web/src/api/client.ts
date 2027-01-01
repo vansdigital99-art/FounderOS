@@ -36,6 +36,17 @@ export function fosMiddleware({ baseUrl = API_BASE_URL, fetch: f, workspaceId = 
       return request;
     },
     async onResponse({ request, response }) {
+      // Several windows starting at once (after an update, say) can pass the
+      // server's per-second limit. A read waits as long as asked and goes again.
+      for (let i = 0; i < 2 && response.status === 429 && request.method === 'GET'; i++) {
+        const copy = copies.get(request);
+        // A page on another origin can't read the header; the server asks for 1 s.
+        const wait = Number(response.headers.get('Retry-After') ?? 1);
+        if (!copy || !(wait >= 0 && wait <= 2)) break;
+        await new Promise((r) => setTimeout(r, wait * 1000 + Math.random() * 500));
+        if (request.signal.aborted) break;
+        response = await (f ?? fetch)(copy.clone());
+      }
       // W01-SEC-06e: 401 reauth_required means this action needs a recent
       // sign-in. Ask the person once, then send the same request again.
       if (response.status === 401) {

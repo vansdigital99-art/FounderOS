@@ -102,4 +102,22 @@ describe('API client', () => {
     await api.POST('/api/v1/fos/things', { body: { name: 'b' } });
     expect(s.csrfCalls()).toBe(1);
   });
+
+  it('waits and repeats a read the server was too busy for, and never a write', async () => {
+    let busy = 1;
+    const seen: string[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      if (new URL(req.url).pathname === '/api/v1/auth/csrf') return Response.json({ csrf_token: 't' });
+      seen.push(req.method);
+      return busy-- > 0 ? Response.json({}, { status: 429, headers: { 'Retry-After': '0' } }) : Response.json([]);
+    }) as typeof globalThis.fetch;
+    const api = createApiClient<TestPaths>({ baseUrl: BASE, fetch });
+    expect((await api.GET('/api/v1/fos/things')).response.status).toBe(200);
+    busy = 1;
+    expect((await api.POST('/api/v1/fos/things', { body: { name: 'a' } })).response.status).toBe(429);
+    busy = 9;
+    expect((await api.GET('/api/v1/fos/things')).response.status).toBe(429);
+    expect(seen).toEqual(['GET', 'GET', 'POST', 'GET', 'GET', 'GET']);
+  });
 });
