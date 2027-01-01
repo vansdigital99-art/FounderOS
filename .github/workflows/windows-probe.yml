@@ -1,4 +1,4 @@
-# Temporary: the installed-app checks against an installer that is already built.
+# Temporary: runs the installed-app checks against an installer that is already built.
 name: Windows Probe
 on:
   push:

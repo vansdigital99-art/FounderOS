@@ -105,11 +105,11 @@ async function install(dir) {
 
 let browser, page;
 const log = fs.createWriteStream(path.join(report, "app.log"), { flags: "a" });
-async function launch(env = {}) {
+async function launch() {
   if (ours().some((p) => p.endsWith(" FounderOS.exe"))) await quit();
   const exe = path.join(appDir(), "FounderOS.exe");
   CDP++;
-  const child = spawn(exe, [`--remote-debugging-port=${CDP}`], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(exe, [`--remote-debugging-port=${CDP}`], { stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.pipe(log, { end: false });
   child.stderr.pipe(log, { end: false });
   browser = await until("the app's window", 120_000, () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`)).catch((e) => {
@@ -195,7 +195,9 @@ const findNote = async () => {
 };
 // Ollama's OpenAI-compatible endpoint, as an owner would set a gateway. The
 // workflow gives its model the names the agents ask for.
-const LOCAL_MODEL = { LLM_GATEWAY_URL: "http://127.0.0.1:11434/v1", LLM_GATEWAY_KEY: "ollama" };
+// Written to the server's .env, where an owner sets them. FounderOS runs no
+// live model until it is allowed to spend; this one is free.
+const LOCAL_MODEL = { LLM_GATEWAY_URL: "http://127.0.0.1:11434/v1", LLM_GATEWAY_KEY: "ollama", FOS_LIVE_SPEND_OK: "1", FOS_LIVE_SPEND_CAP_USD: "1" };
 async function startRun() {
   const list = await call("GET", "/api/v1/fos/agents");
   const agent = (list.json?.items ?? [])[0];
@@ -330,7 +332,9 @@ try {
   });
   await step("restart", async () => {
     await quit();
-    await launch(LOCAL_MODEL);
+    const env = path.join(userData, "server", ".env");
+    fs.appendFileSync(env, Object.entries(LOCAL_MODEL).map(([k, v]) => `${k}=${v}\n`).join(""));
+    await launch();
     const me = await call("GET", "/api/v1/workspaces");
     assert(me.status === 200, `the session or data did not survive: ${me.status} ${me.text}`);
     await until("the note to be found again", 180_000, findNote);
