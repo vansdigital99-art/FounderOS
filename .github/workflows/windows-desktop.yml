@@ -234,6 +234,10 @@ jobs:
         if: always()
         working-directory: desktop
         run: npm run lint
+      # The terminal tests run the node-pty the app ships.
+      - if: always()
+        working-directory: desktop
+        run: node scripts/patch-node-pty.mjs --build
       - name: Desktop unit tests
         if: always()
         working-directory: desktop

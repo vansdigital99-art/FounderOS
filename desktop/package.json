@@ -19,7 +19,7 @@
     "test:electron": "npm run build:dev && playwright test -c tests/electron/playwright.config.ts",
     "test:packaged": "playwright test -c tests/electron/packaged/playwright.config.ts",
     "build:dev": "vite build -c vite.pty-daemon.config.ts && vite build -c vite.main.config.ts --mode development && vite build -c vite.preload.config.ts --mode development && node scripts/run.mjs FOS_PRELOAD_ENTRY=src/preload/desktop.ts vite build -c vite.preload.config.ts --mode development",
-    "rebuild:native": "electron-rebuild -f -o better-sqlite3,node-pty,canvas",
+    "rebuild:native": "node scripts/patch-node-pty.mjs && electron-rebuild -f -o better-sqlite3,node-pty,canvas",
     "check:native": "node scripts/run.mjs ELECTRON_RUN_AS_NODE=1 electron scripts/check-native.cjs",
     "test:engine-key": "tsx --test src/main/engine/credential-key.test.ts",
     "smoke:primitives": "node scripts/run.mjs ../scripts/smoke-packaged-primitives.sh",

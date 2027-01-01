@@ -84,6 +84,8 @@ test("hostile prompts reach argv exactly", async () => {
             const ps = (c: string) => execFileSync("powershell.exe", ["-NoProfile", "-Command", c], { encoding: "utf8", maxBuffer: 1 << 24 });
             console.log(`STALL #${i} at ${new Date().toISOString()}`);
             console.log(ps(`Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'node|conhost|OpenConsole|powershell|WerFault' } | ForEach-Object { "$($_.ProcessId) < $($_.ParentProcessId) $($_.Name) $($_.CreationDate.ToString('HH:mm:ss.fff')) cpu=$([int](($_.KernelModeTime+$_.UserModeTime)/10000)) t=$($_.ThreadCount) $($_.CommandLine.Substring(0,[Math]::Min(70,$_.CommandLine.Length)))" }`));
+            console.log("service log", fs.readFileSync(path.join(dir, "run", "pty-daemon.log"), "utf8").slice(-1500));
+            console.log(ps(`Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated.ToString('HH:mm:ss') + ' ' + $_.Message }`));
             console.log("before input", JSON.stringify(session.text()));
             client.input(id, "\x1b[?1;0c");
             await until(() => fs.existsSync(out), 8_000);

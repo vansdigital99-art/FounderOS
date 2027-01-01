@@ -81,7 +81,7 @@ export function subscribeK6(onEvent: (e: K6Event) => void, onStatus: (s: K6Statu
           })();
         if (e) onEvent(e);
       },
-      { events: K6_TYPES, onOpen: () => onStatus('live'), onError: (i) => (i.closed ? onStatus('connecting') : undefined) },
+      { events: K6_TYPES, shared: true, onOpen: () => onStatus('live'), onError: (i) => (i.closed ? onStatus('connecting') : undefined) },
     );
   });
   return () => {

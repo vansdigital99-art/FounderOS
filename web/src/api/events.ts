@@ -132,7 +132,7 @@ export function startWorkspaceEvents(
       notify(event);
     },
     // The server names events by topic; listen for those, `reset`, and unnamed ones.
-    { ...opts, workspaceId, events: [...FOS_TOPICS, FOS_RESET_EVENT] },
+    { ...opts, shared: true, workspaceId, events: [...FOS_TOPICS, FOS_RESET_EVENT] },
   );
   return () => {
     handle.close();

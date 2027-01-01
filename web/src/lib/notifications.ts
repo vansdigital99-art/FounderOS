@@ -53,7 +53,7 @@ export function useNotificationStream(enabled = true): void {
     if (!enabled) return;
     const handle = sse(NOTIFICATIONS_STREAM_PATH, (msg) => {
       if ((NOTIFICATION_STREAM_EVENTS as readonly string[]).includes(msg.event)) void queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
-    }, { workspaceId: null, events: NOTIFICATION_STREAM_EVENTS });
+    }, { workspaceId: null, events: NOTIFICATION_STREAM_EVENTS, shared: true });
     return handle.close;
   }, [enabled, queryClient]);
 }

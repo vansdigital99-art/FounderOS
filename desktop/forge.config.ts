@@ -10,6 +10,7 @@ import { PublisherGitHub } from "@electron-forge/publisher-github";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 import { rebuild } from "@electron/rebuild";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -108,6 +109,7 @@ const config: ForgeConfig = {
       // Plain copy of web/dist into the renderer resources.
       copyWebDist(String(buildPath));
       // Copy externalized native/runtime modules into the package (see comment above).
+      execFileSync(process.execPath, [path.join(__dirname, "scripts", "patch-node-pty.mjs")], { stdio: "inherit" });
       const srcNM = path.join(process.cwd(), "node_modules");
       const destNM = path.join(String(buildPath), "node_modules");
       fs.mkdirSync(destNM, { recursive: true });

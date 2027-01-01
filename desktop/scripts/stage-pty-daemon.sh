@@ -59,6 +59,8 @@ if [ "$PLATFORM" = "win32" ]; then
   TARBALL="node-v${NODE_VERSION}-win-${ARCH}.zip"
 fi
 
+[ "$PLATFORM" != "win32" ] || (cd "$DESKTOP_DIR" && node scripts/patch-node-pty.mjs --build)
+
 echo "Building the daemon bundle"
 (cd "$DESKTOP_DIR" && npx vite build -c vite.pty-daemon.config.ts --logLevel warn)
 

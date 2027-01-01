@@ -68,7 +68,7 @@ export function useThread(threadId: string | null, opts: { EventSource?: typeof 
         }
         dispatch({ type: 'event', ev: { id: m.id, event: m.event, data } });
       },
-      { events: STREAM_EVENTS, lastEventId: last ? `${last.seq}.0` : undefined, ...(opts.EventSource ? { EventSource: opts.EventSource } : {}) },
+      { events: STREAM_EVENTS, pauseHidden: true, lastEventId: last ? `${last.seq}.0` : undefined, ...(opts.EventSource ? { EventSource: opts.EventSource } : {}) },
     );
     return () => handle.close();
     // Re-open only when the thread changes or its first page arrives.
