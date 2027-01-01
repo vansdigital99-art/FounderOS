@@ -2,6 +2,7 @@ package home
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -162,6 +163,9 @@ func machineKindLabel(k string) string {
 	case "miosa_sandbox":
 		return "Sandbox"
 	case "own_machine":
+		if runtime.GOOS == "windows" {
+			return "Your PC"
+		}
 		return "Your Mac"
 	}
 	return "Computer"

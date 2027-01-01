@@ -18,7 +18,7 @@ Branch `claude/festive-meitner-c1fftz`. CI: `.github/workflows/windows-desktop.y
 
 - The installed app runs its own server by default on Windows, unless a server address is set or `FOUNDEROS_ENABLE_LOCAL_BACKEND` is given.
 - Uninstalling stops every process and keeps the owner's data (`%APPDATA%\FounderOS`, `~\FounderOS`).
-- Canopy is not in the Windows build: its `erlexec` dependency has no Windows support. The app says it is not available.
+- Canopy's sessions run through `fos-pty.exe` and `Canopy.Sessions.WindowsPty` instead of `erlexec`, which has no Windows support (`services/canopy/PATCHES.md`, patch g). Its database is a second one in the app's own Postgres, cut off from FounderOS's.
 - The installer is unsigned. Windows SmartScreen warns on first run until a certificate is given (`WINDOWS_CERT_FILE`, `WINDOWS_CERT_PASSWORD`); buying one is the owner's decision.
 - `workspace/` is untouched.
 
@@ -29,7 +29,7 @@ PASS means seen working on Windows, by the named check.
 | Feature | Status | Check |
 |---|---|---|
 | Postgres build with pgvector | PASS | CI `postgres` |
-| Engine build (RocksDB, Exqlite) | NOT TESTED | CI `engine` |
+| Engine build (RocksDB, Exqlite) | PASS | CI `engine` |
 | App parts, native modules | NOT TESTED | CI `app` |
 | Install, launch, account, engine, no-model message, terminal, every page, restart, upgrade, uninstall | NOT TESTED | CI `install` (`desktop/tests/windows/installed.mjs`) |
 | Brain: a note indexed, found, and found again after restart and upgrade | NOT TESTED | CI `install`, `memory` |
@@ -39,7 +39,8 @@ PASS means seen working on Windows, by the named check.
 | Go terminal (ConPTY), desktop unit tests | NOT TESTED | CI `test` |
 | Claude, Codex and other agent CLIs in Terminals | NOT TESTED | need their sign-in |
 | Outside integrations, cloud computers, Studio renders | NOT TESTED | need their own credentials; the app says so when they are missing |
-| Canopy | BLOCKED | `erlexec` has no Windows support |
+| Canopy: sessions on a pseudoconsole | NOT TESTED | CI `canopy` |
+| Canopy: starts, migrates, shows its app in the installed app | NOT TESTED | CI `install`, `canopy` |
 
 ## Next
 
