@@ -30,6 +30,9 @@ export interface Preset {
 }
 
 export const SESSION_ID = "{sessionId}";
+// C:\Program Files (x86)\x\x.exe: names there hold spaces and brackets, and a
+// Windows pane starts its program without a shell (win32/pane-host.ts).
+const WINDOWS_PATH = /^[A-Za-z]:\\[^\x00-\x1f/:*?"<>|;&`$]+$/;
 export const LIMITS = { label: 80, command: 256, arg: 512, args: 32 } as const;
 const ARG_FIELDS = ["args", "prompt_args", "session_id_args", "resume_args", "fork_args", "resume_latest_args"] as const;
 
@@ -56,7 +59,7 @@ export function validatePreset(raw: unknown, isBypassFlag: (arg: string) => bool
   };
   str("label", LIMITS.label);
   str("command", LIMITS.command);
-  if (typeof p.command === "string" && (/\s/.test(p.command) || /[;&|`$<>(){}*?!"'\\]/.test(p.command))) {
+  if (typeof p.command === "string" && !WINDOWS_PATH.test(p.command) && (/\s/.test(p.command) || /[;&|`$<>(){}*?!"'\\]/.test(p.command))) {
     out.push({ field: "command", reason: "invalid", detail: "a program name or absolute path, nothing else" });
   }
   if (typeof p.command === "string" && isBypassFlag(p.command)) out.push({ field: "command", reason: "bypass_flag" });

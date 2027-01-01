@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/rhl/businessos-backend/internal/founderos/platform"
+	"github.com/rhl/businessos-backend/internal/founderos/security"
 )
 
 //go:embed presets.seed.json
@@ -209,7 +210,10 @@ func (b presetBody) check(create bool) error {
 	}
 	if b.Command != nil {
 		cmd := *b.Command
-		if cmd == "" || len(cmd) > 256 || strings.ContainsAny(cmd, " \t\n;&|`$<>(){}*?!\"'\\\x00") {
+		// Names in a Windows path (C:\Program Files (x86)) hold spaces and
+		// brackets; a pane there starts its program without a shell.
+		win := len(cmd) > 2 && cmd[1] == ':' && security.AbsPath(cmd) && !strings.ContainsAny(cmd, ";&`$")
+		if cmd == "" || len(cmd) > 256 || (!win && strings.ContainsAny(cmd, " \t\n;&|`$<>(){}*?!\"'\\\x00")) {
 			return invalid("A command is a program name or an absolute path, nothing else.")
 		}
 	}

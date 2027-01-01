@@ -186,7 +186,7 @@ export function buildSessionEnv(input: SessionEnvInput): Record<string, string> 
   env.SHELL = input.shell;
   // Absolute entries only (S-H-01): a relative entry ("." or node_modules/.bin)
   // would run whatever a checkout plants under that name.
-  env.PATH = terminalPath(env.PATH ?? "").split(":").filter((d) => d.startsWith("/")).join(":");
+  env.PATH = terminalPath(env.PATH ?? "", input.platform).split(":").filter((d) => d.startsWith("/")).join(":");
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";
   // The strip list wins over the allowlist.

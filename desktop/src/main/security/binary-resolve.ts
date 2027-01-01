@@ -150,7 +150,7 @@ export function searchDirs(dirs: readonly string[]): { use: string[]; relative: 
  */
 export function resolveHarnessBinary(command: string, ctx: { cwd: string }, deps: ResolverDeps): Resolved {
   const f = deps.fs ?? nodeFs;
-  if (typeof command !== "string" || command.length === 0 || command.includes("\0") || /\s/.test(command)) {
+  if (typeof command !== "string" || command.length === 0 || command.includes("\0") || (/\s/.test(command) && !(WIN && path.isAbsolute(command)))) {
     return { ok: false, code: "bad_command", reason: "A harness's command is a program name or an absolute path, nothing else." };
   }
   const { use, relative } = searchDirs(deps.pathDirs());
@@ -158,7 +158,7 @@ export function resolveHarnessBinary(command: string, ctx: { cwd: string }, deps
   const roots = [ctx.cwd, ...deps.workspaceRoots()]
     .filter((r) => typeof r === "string" && path.isAbsolute(r))
     .flatMap((r) => [path.normalize(r), f.realpath(r)])
-    .filter((r): r is string => !!r && r !== "/");
+    .filter((r): r is string => !!r && r !== path.parse(r).root);
   const inWorkspace = (p: string) => roots.some((r) => inside(p, r));
 
   let candidates: { dir: string; file: string }[];
