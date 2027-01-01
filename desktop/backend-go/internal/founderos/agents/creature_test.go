@@ -309,6 +309,8 @@ func TestCreatureSwatchRange(t *testing.T) {
 		t.Error("reset left a row")
 	}
 	// The Conductor is always pearl.
+	// Reading the roster makes the built-in agents.
+	want(t, e.do(http.MethodGet, "/api/v1/fos/agents", &tn.owner, tn.ws, nil), http.StatusOK)
 	var cond uuid.UUID
 	if err := e.pool.QueryRow(context.Background(), `SELECT id FROM fos_agents WHERE workspace_id = $1 AND builtin_key = 'conductor'`, tn.ws).Scan(&cond); err != nil {
 		t.Fatal(err)

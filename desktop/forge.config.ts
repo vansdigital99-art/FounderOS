@@ -10,6 +10,7 @@ import { PublisherGitHub } from "@electron-forge/publisher-github";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 import { rebuild } from "@electron/rebuild";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { macSigning } from "./scripts/mac-signing";
@@ -74,6 +75,15 @@ function copyWebDist(buildPath: string) {
 // unsigned and says so (scripts/mac-signing.ts, BLOCKERS.md X32).
 const signing = macSigning();
 
+/** main runs only the terminal service whose hash it was built with (T-04). */
+function checkDaemonHash(buildPath: string, target: string): void {
+  const daemon = path.join(__dirname, "resources", "pty-daemon", target, "pty-daemon.cjs");
+  const hash = crypto.createHash("sha256").update(fs.readFileSync(daemon)).digest("hex");
+  if (!fs.readFileSync(path.join(buildPath, ".vite", "build", "index.js"), "utf8").includes(hash)) {
+    throw new Error("The app was built without the staged terminal service's hash, so its terminals wouldn't start. Run npm run stage:pty-daemon, then package again.");
+  }
+}
+
 const config: ForgeConfig = {
   hooks: {
     // Before packaging: say how the app is signed, and refuse to package
@@ -93,7 +103,8 @@ const config: ForgeConfig = {
       }
     },
     packageAfterCopy: async (...args: unknown[]) => {
-      const [buildPath] = typeof args[0] === "string" ? args : args.slice(1);
+      const [buildPath, , platform, arch] = typeof args[0] === "string" ? args : args.slice(1);
+      checkDaemonHash(String(buildPath), `${platform}-${arch}`);
       // Plain copy of web/dist into the renderer resources.
       copyWebDist(String(buildPath));
       // Copy externalized native/runtime modules into the package (see comment above).

@@ -51,16 +51,25 @@ function assert(ok, message) {
 }
 async function step(name, fn) {
   const t = Date.now();
+  let timer;
   try {
-    const detail = await fn();
+    const late = new Promise((_, no) => (timer = setTimeout(() => no(new Error("still not done after 15 minutes")), 900_000)));
+    const detail = await Promise.race([fn(), late]);
     results.push({ name, result: "pass", seconds: Math.round((Date.now() - t) / 1000), detail });
     console.log(`PASS ${name} (${Math.round((Date.now() - t) / 1000)} s)${detail ? ` ${JSON.stringify(detail)}` : ""}`);
   } catch (e) {
     results.push({ name, result: "fail", error: e.message });
     console.log(`FAIL ${name}: ${e.message}`);
     throw e;
+  } finally {
+    clearTimeout(timer);
   }
 }
+/** Playwright gives evaluate() no time limit of its own. */
+const within = (ms, what, p) => {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => (timer = setTimeout(() => no(new Error(`${what}: no answer in ${ms / 1000} s`)), ms)))]).finally(() => clearTimeout(timer));
+};
 
 /** A step whose failure is recorded without stopping the ones after it. */
 const check = (name, fn) =>
@@ -155,14 +164,16 @@ async function modules() {
   page.on("pageerror", onError);
   const landed = {};
   for (at of PAGES) {
+    const started = Date.now();
     await page.goto(`${origin}/${at}`, { waitUntil: "domcontentloaded" }).catch((e) => bad.push(`${at}: ${e.message.slice(0, 200)}`));
     await sleep(2500);
-    const text = await page.evaluate(() => document.body.innerText).catch(() => "");
+    const text = await within(30_000, at, page.evaluate(() => document.body.innerText)).catch((e) => (bad.push(e.message), ""));
     if (/Something went wrong|Page not found/i.test(text)) bad.push(`${at}: error screen`);
     if (text.trim().length < 20) bad.push(`${at}: an empty page`);
     const where = new URL(page.url()).pathname.slice(1);
     if (where !== at) landed[at] = where;
-    await shot(`page-${at.replaceAll("/", "-")}`);
+    await shot(`page-${at.replaceAll("/", "-")}`).catch((e) => bad.push(`${at}: screenshot: ${e.message.slice(0, 120)}`));
+    console.log(`  ${at} (${Math.round((Date.now() - started) / 1000)} s)`);
   }
   page.off("response", onResponse);
   page.off("pageerror", onError);
@@ -225,7 +236,7 @@ async function canopy() {
 }
 /** Programs of ours that took the C++ runtime from Windows instead of the package. */
 function foreignRuntime() {
-  return ps(`Get-Process erl,postgres -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '${installRoot}\\*' } | ForEach-Object { $n = $_.ProcessName; $_.Modules } | Where-Object { $_.ModuleName -match '^(vcruntime|msvcp)' -and $_.FileName -notlike '${installRoot}\\*' } | ForEach-Object { $_.FileName } | Sort-Object -Unique`);
+  return ps(`Get-Process erl,postgres -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '${installRoot}\\*' } | ForEach-Object { $n = $_.ProcessName; $_.Modules } | Where-Object { $_.ModuleName -match '^(vcruntime|msvcp)[0-9]' -and $_.FileName -notlike '${installRoot}\\*' } | ForEach-Object { $_.FileName } | Sort-Object -Unique`);
 }
 
 async function terminal() {
