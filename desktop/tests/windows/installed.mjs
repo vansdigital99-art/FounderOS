@@ -5,6 +5,7 @@
 //   engine     the bundled OptimalEngine answers, and refuses a call without its key
 //   memory     a note is taken in by the engine and search finds it again
 //   modules    every page opens, with no error screen and no failing request
+//   canopy     the coding-agents workspace starts and shows its app
 //   runtime    the C++ runtime in use is the package's, not one this PC had
 //   terminal   a real shell through the terminal service runs a typed command
 //   no model   an agent asked to run without a model key says so
@@ -193,6 +194,33 @@ async function agentRun() {
   assert(run.status === "done", `${run.status}: ${run.error_code} ${run.error_message}`);
   return { agent: agent.name, model: run.model, summary: run.summary, usage: run.usage };
 }
+/** Canopy, from "not set up" to its app on screen with data from its own database. */
+async function canopy() {
+  const status = async () => (await call("GET", "/api/v1/fos/canopy/status")).json;
+  const before = await status();
+  const on = await call("POST", "/api/v1/fos/canopy/instance", {});
+  assert(on.status < 300, `attach: ${on.status} ${on.text}; before: ${JSON.stringify(before)}`);
+  let last;
+  await until("Canopy to be ready", 180_000, async () => (last = await status())?.state === "ready").catch((e) => {
+    throw new Error(`${e.message}: ${JSON.stringify(last)}`);
+  });
+  const origin = new URL(page.url()).origin;
+  const answers = {};
+  page.on("response", (r) => {
+    const p = new URL(r.url()).pathname;
+    if (p.startsWith("/canopy/api/")) answers[p] = r.status();
+  });
+  await page.goto(`${origin}/canopy/`, { waitUntil: "domcontentloaded" });
+  await sleep(8000);
+  await shot("canopy");
+  const text = await page.evaluate(() => document.body.innerText);
+  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  const failed = Object.entries(answers).filter(([, s]) => s >= 500);
+  assert(!failed.length, JSON.stringify(failed));
+  assert(Object.values(answers).includes(200), `its app got nothing from Canopy: ${JSON.stringify(answers)}`);
+  assert(text.trim().length > 20, "an empty page");
+  return { answers };
+}
 /** Programs of ours that took the C++ runtime from Windows instead of the package. */
 function foreignRuntime() {
   return ps(`Get-Process erl,postgres -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '${installRoot}\\*' } | ForEach-Object { $n = $_.ProcessName; $_.Modules } | Where-Object { $_.ModuleName -match '^(vcruntime|msvcp)' -and $_.FileName -notlike '${installRoot}\\*' } | ForEach-Object { $_.FileName } | Sort-Object -Unique`);
@@ -275,6 +303,7 @@ try {
   });
   await check("terminal", terminal);
   await check("modules", modules);
+  await check("canopy", canopy);
   await check("no model", async () => {
     const { r } = await startRun();
     assert(r.status === 503 && /not_configured/.test(r.text), `run without a model: ${r.status} ${r.text}`);

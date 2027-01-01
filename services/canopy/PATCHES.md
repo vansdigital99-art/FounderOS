@@ -96,3 +96,18 @@ Note for upstream: Canopy's agents can still run unattended through each CLI's o
 Files:
 - `backend/mix.exs` (`ecto_sql ~> 3.14`)
 - `backend/mix.lock`
+
+## Patch (g): Windows
+
+Canopy also runs on Windows 10 and 11. Nothing changes on macOS and Linux, except that hook paths are read when they are used instead of when the release is built.
+
+- `erlexec` has no Windows support, so it isn't a dependency there. `Canopy.Sessions.WindowsPty` answers the same calls with the same messages over a pseudoconsole, held by `fos-pty.exe` (`desktop/backend-go/cmd/fos-pty`, named by `CANOPY_PTY_HELPER`).
+- `Canopy.Host` holds the other differences: the shell (Git Bash, else PowerShell), the temp folder, and how an npm-installed tool (`claude.cmd`) is started without cmd.exe.
+- Listening ports come from `netstat` instead of `lsof`.
+- `CANOPY_MIGRATE=1` runs migrations at start: the desktop app sets it when Canopy's database is in the app's own Postgres.
+
+Files:
+- `backend/lib/canopy/host.ex`, `backend/lib/canopy/sessions/windows_pty.ex` (added)
+- `backend/lib/canopy/{application,missions}.ex`, `backend/lib/canopy/agents/{spawn_pipeline,tools}.ex`, `backend/lib/canopy/hooks/manager.ex`, `backend/lib/canopy/sessions/{ports_monitor,pty_bridge}.ex`, `backend/lib/canopy/workspaces/init.ex`
+- `backend/lib/canopy/runtimes/{detector,process_runner}.ex`, `backend/lib/canopy/runtimes/auth/{claude_code,codex,detector,gemini}.ex`, `backend/lib/canopy/runtimes/{claude,codex,gemini}_local/binary.ex`
+- `backend/mix.exs`

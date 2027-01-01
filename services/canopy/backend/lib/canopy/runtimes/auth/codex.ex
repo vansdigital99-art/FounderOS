@@ -57,7 +57,7 @@ defmodule Canopy.Runtimes.Auth.Codex do
         end
 
       {output, elapsed_ms} =
-        timed(fn -> System.cmd(binary, ["--version"], env: env, stderr_to_stdout: true) end)
+        timed(fn -> Canopy.Host.cmd(binary, ["--version"], env: env, stderr_to_stdout: true) end)
 
       case output do
         {version_str, 0} ->

@@ -30,7 +30,7 @@ const PREFERRED_PORT = 25442;
 
 export interface PostgresState {
   port: number;
-  passwords: { owner: string; bos: string; fos: string };
+  passwords: { owner: string; bos: string; fos: string; canopy?: string };
   appVersion: string;
 }
 
@@ -49,9 +49,44 @@ export function databaseUrls(s: PostgresState): ManagedDatabase {
   };
 }
 
+/** Canopy's own database, apart from FounderOS's. */
+export function canopyUrl(s: PostgresState): string {
+  return `postgres://canopy_app:${s.passwords.canopy}@127.0.0.1:${s.port}/canopy`;
+}
+
+/**
+ * scripts/fos/canopy-db.sh's statements: Canopy's role can't reach FounderOS's
+ * database, and only it (and the owner) can reach Canopy's.
+ */
+export function canopySql(s: PostgresState): string {
+  const pw = s.passwords.canopy;
+  if (!pw || !/^[0-9a-f]{32,}$/.test(pw)) throw new Error("not a generated password");
+  const attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION NOINHERIT";
+  return `\\set ON_ERROR_STOP 1
+SET client_min_messages = warning;
+SELECT 'CREATE ROLE canopy_app ${attrs}' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'canopy_app') \\gexec
+ALTER ROLE canopy_app ${attrs} PASSWORD '${pw}';
+SELECT format('REVOKE %I FROM canopy_app', g.rolname)
+FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member WHERE u.rolname = 'canopy_app' \\gexec
+SELECT 'CREATE DATABASE canopy OWNER canopy_app ENCODING ''UTF8'' TEMPLATE template0' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'canopy') \\gexec
+ALTER DATABASE canopy OWNER TO canopy_app;
+REVOKE CONNECT, TEMPORARY ON DATABASE canopy FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE canopy TO canopy_app;
+GRANT CONNECT ON DATABASE ${DATABASE} TO ${OWNER}, bos_app, fos_app;
+REVOKE CONNECT ON DATABASE ${DATABASE} FROM PUBLIC;
+REVOKE ALL ON DATABASE ${DATABASE} FROM canopy_app;
+\\connect canopy
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS citext;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+ALTER SCHEMA public OWNER TO canopy_app;
+`;
+}
+
 /** scripts/fos/db-roles's statements. Passwords are hex, made here. */
 export function rolesSql(s: PostgresState): string {
-  for (const p of Object.values(s.passwords)) if (!/^[0-9a-f]{32,}$/.test(p)) throw new Error("not a generated password");
+  for (const p of [s.passwords.owner, s.passwords.bos, s.passwords.fos]) if (!/^[0-9a-f]{32,}$/.test(p)) throw new Error("not a generated password");
   const attrs = "LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION";
   const role = (name: string, pw: string) => `
 SELECT 'CREATE ROLE ${name} ${attrs}' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${name}') \\gexec
@@ -216,13 +251,29 @@ export class PostgresManager {
       this.log(`running on :${state.port}`);
     }
     this.running = true;
-    const sql = await this.run("psql", ["-X", "-q", "-w", "-h", "127.0.0.1", "-p", String(state.port), "-U", OWNER, "-d", "postgres", "-f", "-"], {
-      input: rolesSql(state),
-      env: { PGPASSWORD: state.passwords.owner, PGCLIENTENCODING: "UTF8" },
-    });
-    if (sql.code !== 0) throw new Error(`The app's own Postgres couldn't be set up: ${mask(sql.out.split("\n").pop() ?? "", state)}`);
+    await this.sql(state, rolesSql(state));
     this.writeState(state);
     return databaseUrls(state);
+  }
+
+  private async sql(state: PostgresState, input: string): Promise<void> {
+    const r = await this.run("psql", ["-X", "-q", "-w", "-h", "127.0.0.1", "-p", String(state.port), "-U", OWNER, "-d", "postgres", "-f", "-"], {
+      input,
+      env: { PGPASSWORD: state.passwords.owner, PGCLIENTENCODING: "UTF8" },
+    });
+    if (r.code !== 0) throw new Error(`The app's own Postgres couldn't be set up: ${mask(r.out.split("\n").pop() ?? "", state)}`);
+  }
+
+  /** Starts this Postgres if need be, makes Canopy's database and returns its URL. */
+  async canopyDatabase(): Promise<string> {
+    await this.start();
+    let state = this.readState()!;
+    if (!state.passwords.canopy) {
+      state = { ...state, passwords: { ...state.passwords, canopy: crypto.randomBytes(24).toString("hex") } };
+      this.writeState(state);
+    }
+    await this.sql(state, canopySql(state));
+    return canopyUrl(state);
   }
 
   private async init(state: PostgresState): Promise<void> {

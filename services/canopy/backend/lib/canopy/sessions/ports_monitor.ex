@@ -39,7 +39,7 @@ defmodule Canopy.Sessions.PortsMonitor do
         {:ok, []}
 
       os_pid ->
-        run_lsof(os_pid)
+        if Canopy.Host.windows?(), do: run_netstat(os_pid), else: run_lsof(os_pid)
     end
   end
 
@@ -91,6 +91,45 @@ defmodule Canopy.Sessions.PortsMonitor do
     e ->
       Logger.warning("[PortsMonitor] lsof scan failed: #{Exception.message(e)}")
       {:ok, []}
+  end
+
+  # Windows: the same answer from netstat. The pid is the session's program.
+  defp run_netstat(os_pid) do
+    netstat = Path.join(System.get_env("SystemRoot", "C:\\Windows"), "System32/netstat.exe")
+    {output, _} = System.cmd(netstat, ["-ano"], stderr_to_stdout: true)
+    {:ok, parse_netstat_output(output, os_pid)}
+  rescue
+    e ->
+      Logger.warning("[PortsMonitor] netstat scan failed: #{Exception.message(e)}")
+      {:ok, []}
+  end
+
+  # A listener's remote port is 0; the state's word is in Windows' language.
+  #   TCP    127.0.0.1:3000    0.0.0.0:0    LISTENING    1234
+  #   UDP    0.0.0.0:5353      *:*                       1234
+  @doc false
+  def parse_netstat_output(output, os_pid) do
+    output
+    |> String.split(~r/\r?\n/)
+    |> Enum.flat_map(fn line ->
+      case String.split(line) do
+        ["TCP", local, remote, _state, pid] ->
+          if String.ends_with?(remote, ":0"), do: [{"TCP", local, pid}], else: []
+
+        ["UDP", local, _remote, pid] ->
+          [{"UDP", local, pid}]
+
+        _ ->
+          []
+      end
+    end)
+    |> Enum.filter(fn {_, _, pid} -> pid == to_string(os_pid) end)
+    |> Enum.map(fn {proto, local, _} ->
+      port = local |> String.split(":") |> List.last() |> String.to_integer()
+      %{port: port, proto: proto, state: "LISTEN", pid: os_pid}
+    end)
+    |> Enum.uniq_by(fn %{port: port, proto: proto} -> {port, proto} end)
+    |> Enum.sort_by(& &1.port)
   end
 
   # Parse lsof -P output lines. Sample:

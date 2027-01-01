@@ -137,15 +137,20 @@ defmodule Canopy.Runtimes.Detector do
   defp find_in_prefixes(binary) do
     @extra_path_prefixes
     |> Enum.map(&Path.expand/1)
-    |> Enum.map(&Path.join(&1, binary))
+    |> Enum.flat_map(&names(&1, binary))
     |> Enum.find(&File.exists?/1)
+  end
+
+  defp names(dir, binary) do
+    path = Path.join(dir, binary)
+    if Canopy.Host.windows?(), do: [path <> ".exe", path <> ".cmd"], else: [path]
   end
 
   @spec probe_version(String.t()) :: String.t() | nil
   defp probe_version(binary_path) do
     task =
       Task.async(fn ->
-        System.cmd(binary_path, ["--version"], stderr_to_stdout: true)
+        Canopy.Host.cmd(binary_path, ["--version"], stderr_to_stdout: true)
       end)
 
     case Task.yield(task, 10_000) || Task.shutdown(task) do

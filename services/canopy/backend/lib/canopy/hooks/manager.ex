@@ -33,28 +33,21 @@ defmodule Canopy.Hooks.Manager do
   require Logger
 
   @marker "# Canopy hook v1"
-  @notify_script_src Application.app_dir(:canopy, "priv/hooks/claude-notify.sh")
-  @hooks_dir Path.join(System.user_home!(), ".canopy/hooks")
-  @notify_script_dest Path.join(@hooks_dir, "canopy-notify.sh")
 
-  @agent_configs %{
-    claude: %{
-      path: Path.join(System.user_home!(), ".claude/settings.json"),
-      type: :json_claude
-    },
-    cursor: %{
-      path: Path.join(System.user_home!(), ".cursor/hooks.json"),
-      type: :json_cursor
-    },
-    gemini: %{
-      path: Path.join(System.user_home!(), ".gemini/settings.json"),
-      type: :json_gemini
-    },
-    opencode: %{
-      path: Path.join(System.user_home!(), ".config/opencode/config.json"),
-      type: :json_opencode
+  # Read when they run: a release is built under another home folder.
+  defp hooks_dir, do: Path.join(System.user_home!(), ".canopy/hooks")
+  defp notify_script_dest, do: Path.join(hooks_dir(), "canopy-notify.sh")
+
+  defp agent_configs do
+    home = System.user_home!()
+
+    %{
+      claude: %{path: Path.join(home, ".claude/settings.json"), type: :json_claude},
+      cursor: %{path: Path.join(home, ".cursor/hooks.json"), type: :json_cursor},
+      gemini: %{path: Path.join(home, ".gemini/settings.json"), type: :json_gemini},
+      opencode: %{path: Path.join(home, ".config/opencode/config.json"), type: :json_opencode}
     }
-  }
+  end
 
   # ── Public API ───────────────────────────────────────────────────────────────
 
@@ -70,7 +63,7 @@ defmodule Canopy.Hooks.Manager do
     write_notify_script()
 
     results =
-      Map.new(@agent_configs, fn {name, cfg} ->
+      Map.new(agent_configs(), fn {name, cfg} ->
         result =
           try do
             install_runtime(name, cfg)
@@ -110,7 +103,7 @@ defmodule Canopy.Hooks.Manager do
   @spec uninstall!() :: %{atom() => :ok | {:error, term()}}
   def uninstall! do
     results =
-      Map.new(@agent_configs, fn {name, cfg} ->
+      Map.new(agent_configs(), fn {name, cfg} ->
         result =
           try do
             uninstall_runtime(name, cfg)
@@ -134,7 +127,7 @@ defmodule Canopy.Hooks.Manager do
   @doc "Returns install status per runtime: :installed | :not_installed | {:error, reason}."
   @spec status() :: %{atom() => :installed | :not_installed | {:error, term()}}
   def status do
-    Map.new(@agent_configs, fn {name, cfg} ->
+    Map.new(agent_configs(), fn {name, cfg} ->
       result =
         try do
           runtime_installed?(name, cfg)
@@ -149,12 +142,12 @@ defmodule Canopy.Hooks.Manager do
   # ── Notify script ────────────────────────────────────────────────────────────
 
   defp ensure_hooks_dir do
-    File.mkdir_p!(@hooks_dir)
+    File.mkdir_p!(hooks_dir())
   end
 
   defp write_notify_script do
-    src = @notify_script_src
-    dest = @notify_script_dest
+    src = Application.app_dir(:canopy, "priv/hooks/claude-notify.sh")
+    dest = notify_script_dest()
 
     if File.exists?(src) do
       content = File.read!(src)
@@ -182,7 +175,7 @@ defmodule Canopy.Hooks.Manager do
     existing = read_json(path)
     hooks = Map.get(existing, "hooks", %{})
 
-    entry = %{"type" => "command", "command" => @notify_script_dest}
+    entry = %{"type" => "command", "command" => notify_script_dest()}
     matcher_entry = %{"matcher" => "*", "hooks" => [entry]}
 
     hooks =
@@ -203,10 +196,10 @@ defmodule Canopy.Hooks.Manager do
 
     hooks =
       hooks
-      |> put_single_hook("beforeSubmitPrompt", @notify_script_dest)
-      |> put_single_hook("stop", @notify_script_dest)
-      |> put_single_hook("beforeShellExecution", @notify_script_dest)
-      |> put_single_hook("beforeMCPExecution", @notify_script_dest)
+      |> put_single_hook("beforeSubmitPrompt", notify_script_dest())
+      |> put_single_hook("stop", notify_script_dest())
+      |> put_single_hook("beforeShellExecution", notify_script_dest())
+      |> put_single_hook("beforeMCPExecution", notify_script_dest())
 
     merged = existing |> Map.put("hooks", hooks) |> Map.put_new("version", 1)
     write_json(path, merged)
@@ -216,7 +209,7 @@ defmodule Canopy.Hooks.Manager do
     existing = read_json(path)
     hooks = Map.get(existing, "hooks", %{})
 
-    hook_def = %{"hooks" => [%{"type" => "command", "command" => @notify_script_dest}]}
+    hook_def = %{"hooks" => [%{"type" => "command", "command" => notify_script_dest()}]}
 
     hooks =
       Enum.reduce(["BeforeAgent", "AfterAgent", "AfterTool"], hooks, fn event, acc ->
@@ -231,7 +224,7 @@ defmodule Canopy.Hooks.Manager do
     existing = read_json(path)
     hooks = Map.get(existing, "hooks", %{})
 
-    entry = %{"type" => "command", "command" => @notify_script_dest}
+    entry = %{"type" => "command", "command" => notify_script_dest()}
 
     hooks =
       hooks
@@ -275,7 +268,7 @@ defmodule Canopy.Hooks.Manager do
     if File.exists?(path) do
       content = File.read!(path)
 
-      if String.contains?(content, @notify_script_dest) do
+      if String.contains?(content, notify_script_dest()) do
         :installed
       else
         :not_installed
@@ -319,7 +312,7 @@ defmodule Canopy.Hooks.Manager do
     filtered =
       Enum.reject(existing, fn entry ->
         is_map(entry) and
-          (Map.get(entry, "command", "") |> String.contains?(@notify_script_dest) or
+          (Map.get(entry, "command", "") |> String.contains?(notify_script_dest()) or
              Map.get(entry, "command", "") |> String.contains?(".canopy/hooks/"))
       end)
 
@@ -336,7 +329,7 @@ defmodule Canopy.Hooks.Manager do
   defp canopy_owned_entry?(entry) when is_map(entry) do
     entry_str = inspect(entry)
 
-    String.contains?(entry_str, @notify_script_dest) or
+    String.contains?(entry_str, notify_script_dest()) or
       String.contains?(entry_str, ".canopy/hooks/")
   end
 

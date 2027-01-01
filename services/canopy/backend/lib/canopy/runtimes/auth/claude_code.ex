@@ -56,7 +56,7 @@ defmodule Canopy.Runtimes.Auth.ClaudeCode do
 
     with :ok <- Binary.guard_path(binary) do
       {output, elapsed_ms} =
-        timed(fn -> System.cmd(binary, ["--version"], stderr_to_stdout: true) end)
+        timed(fn -> Canopy.Host.cmd(binary, ["--version"], stderr_to_stdout: true) end)
 
       case output do
         {version_str, 0} ->

@@ -78,14 +78,19 @@ defmodule Canopy.MixProject do
       # Real PTY allocation for Claude Code and other interactive CLIs.
       # erlexec uses openpty(3) to give the child process a genuine /dev/pts pair,
       # eliminating the "no stdin data received" warning from pipe-based Port.open.
-      {:erlexec, "~> 2.0"},
+      # It is a dependency everywhere but Windows (pty_deps/0), where
+      # Canopy.Sessions.WindowsPty does this.
       # Test-only
       {:mox, "~> 1.2", only: :test},
       {:ex_machina, "~> 2.8", only: :test},
       # Dev/test tooling
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
-    ]
+    ] ++ pty_deps()
+  end
+
+  defp pty_deps do
+    if match?({:win32, _}, :os.type()), do: [], else: [{:erlexec, "~> 2.0"}]
   end
 
   # Aliases are shortcuts or tasks specific to the current project.

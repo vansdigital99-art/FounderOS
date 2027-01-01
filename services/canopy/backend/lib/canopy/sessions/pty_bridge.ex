@@ -55,6 +55,9 @@ defmodule Canopy.Sessions.PtyBridge do
   # the undefined-module warnings so --warnings-as-errors stays green.
   @compile {:no_warn_undefined, :exec}
 
+  # erlexec has no Windows support; WindowsPty answers the same calls there.
+  @exec if match?({:win32, _}, :os.type()), do: Canopy.Sessions.WindowsPty, else: :exec
+
   alias Canopy.Heartbeats
 
   require Logger
@@ -216,7 +219,7 @@ defmodule Canopy.Sessions.PtyBridge do
       [:stdin, :stdout, :stderr, :pty, {:env, exec_env}, :monitor] ++
         if(is_binary(cwd) and cwd != "", do: [{:cd, String.to_charlist(cwd)}], else: [])
 
-    case :exec.run([cmd_charlist | args_charlists], exec_opts) do
+    case @exec.run([cmd_charlist | args_charlists], exec_opts) do
       {:ok, pid, os_pid} ->
         state = %__MODULE__{
           session_id: session_id,
@@ -335,7 +338,7 @@ defmodule Canopy.Sessions.PtyBridge do
 
   @impl true
   def handle_cast({:resize, cols, rows}, state) do
-    :exec.winsz(state.os_pid, rows, cols)
+    @exec.winsz(state.os_pid, rows, cols)
     Logger.debug("[PtyBridge] resize cols=#{cols} rows=#{rows} os_pid=#{state.os_pid}")
     {:noreply, %{state | cols: cols, rows: rows}}
   end
@@ -474,7 +477,7 @@ defmodule Canopy.Sessions.PtyBridge do
     do_flush_output(state)
 
     if state.os_pid do
-      :exec.stop(state.os_pid)
+      @exec.stop(state.os_pid)
     end
 
     :ok
@@ -546,7 +549,7 @@ defmodule Canopy.Sessions.PtyBridge do
   # Attempt :exec.send/2. On error, double the backoff (capped). On success, reset it.
   # Returns {:ok, new_backoff} | {:error, new_backoff}.
   defp exec_send(os_pid, data, current_backoff) do
-    case :exec.send(os_pid, data) do
+    case @exec.send(os_pid, data) do
       :ok ->
         {:ok, 0}
 

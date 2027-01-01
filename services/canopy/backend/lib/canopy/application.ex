@@ -20,6 +20,11 @@ defmodule Canopy.Application do
       # 2. Ecto Repo — database connection pool
       Canopy.Repo,
 
+      # 2a. Migrations, when the desktop app owns the database (CANOPY_MIGRATE=1)
+      #     and no one runs mix ecto.migrate before a new version starts.
+      {Ecto.Migrator,
+       repos: [Canopy.Repo], skip: System.get_env("CANOPY_MIGRATE") not in ~w(1 true)},
+
       # 3. DNS cluster — enables node discovery in multi-node deployments
       {DNSCluster, query: Application.get_env(:canopy, :dns_cluster_query) || :ignore},
 

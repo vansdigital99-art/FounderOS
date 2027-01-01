@@ -24,6 +24,35 @@ type conPTY struct {
 	mu      sync.Mutex // guards console
 	console windows.Handle
 	once    sync.Once
+
+	pid  uint32
+	code uint32 // the program's exit code, once done is closed
+	done chan struct{}
+}
+
+// Console is a program on its own pseudoconsole, for a caller outside the
+// terminal service (cmd/fos-pty).
+type Console struct{ *conPTY }
+
+// StartConsole starts cmd on a pseudoconsole. A zero size is 80 by 24.
+func StartConsole(cmd *exec.Cmd, cols, rows int) (*Console, error) {
+	if cols <= 0 || rows <= 0 {
+		cols, rows = 80, 24
+	}
+	p, _, err := launchPTY(cmd, cols, rows)
+	if err != nil {
+		return nil, err
+	}
+	return &Console{p.(*conPTY)}, nil
+}
+
+// PID is the program's process id.
+func (c *Console) PID() int { return int(c.pid) }
+
+// Wait returns the program's exit code once it has ended.
+func (c *Console) Wait() int {
+	<-c.done
+	return int(int32(c.code))
 }
 
 func coord(cols, rows int) windows.Coord {
@@ -61,6 +90,10 @@ func (p *conPTY) Close() error {
 // reader its end of file.
 func (p *conPTY) reap(process windows.Handle) {
 	_, _ = windows.WaitForSingleObject(process, windows.INFINITE)
+	if err := windows.GetExitCodeProcess(process, &p.code); err != nil {
+		p.code = 1
+	}
+	close(p.done)
 	windows.CloseHandle(process)
 	p.mu.Lock()
 	console := p.console
@@ -161,7 +194,7 @@ func launchPTY(cmd *exec.Cmd, cols, rows int) (_ hostPTY, _ *exec.Cmd, err error
 		return nil, nil, err
 	}
 
-	p := &conPTY{in: os.NewFile(uintptr(inW), "conpty-in"), out: os.NewFile(uintptr(outR), "conpty-out"), job: job, console: console}
+	p := &conPTY{in: os.NewFile(uintptr(inW), "conpty-in"), out: os.NewFile(uintptr(outR), "conpty-out"), job: job, console: console, pid: pi.ProcessId, done: make(chan struct{})}
 	go p.reap(pi.Process)
 	return p, nil, nil
 }

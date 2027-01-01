@@ -179,7 +179,7 @@ defmodule Canopy.Runtimes.Auth.Detector do
     # back to find_executable which honors the beam process's $PATH.
     path =
       cond do
-        is_binary(binary) and String.starts_with?(binary, "/") -> binary
+        is_binary(binary) and Path.type(binary) == :absolute -> binary
         true -> System.find_executable(binary || "")
       end
 
@@ -193,7 +193,7 @@ defmodule Canopy.Runtimes.Auth.Detector do
         task =
           Task.async(fn ->
             try do
-              System.cmd(resolved, args, stderr_to_stdout: true)
+              Canopy.Host.cmd(resolved, args, stderr_to_stdout: true)
             rescue
               _ -> :error
             end

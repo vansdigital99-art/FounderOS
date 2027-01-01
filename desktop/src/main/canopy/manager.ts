@@ -33,7 +33,8 @@ export interface CanopyStatus {
 }
 
 export const CANOPY_RELEASE_NAME = "canopy";
-const STARTUP_TIMEOUT = 60_000;
+// A first start also makes its tables.
+const STARTUP_TIMEOUT = process.platform === "win32" ? 120_000 : 60_000;
 
 export function canopyReleaseBin(resourcesPath: string, platform = process.platform, arch = process.arch): string {
   const a = arch === "arm64" ? "arm64" : "x64";
@@ -69,6 +70,12 @@ export async function canopyPreflight(o: {
   return undefined;
 }
 
+// What Windows, Erlang and the agents' programs need to start there.
+const WINDOWS_NAMES = [
+  "SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "TEMP", "TMP", "USERNAME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+  "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+];
+
 // Canopy's own environment: a minimal one, not the app's (no keys, no
 // operator secret), on loopback, with MIOSA off.
 export function canopyEnv(o: {
@@ -76,13 +83,16 @@ export function canopyEnv(o: {
   secret: string;
   databaseUrl: string;
   secretKeyBase: string;
+  extra?: Record<string, string>;
   base?: NodeJS.ProcessEnv;
 }): NodeJS.ProcessEnv {
   const base = o.base ?? process.env;
   const keep: NodeJS.ProcessEnv = {};
-  for (const k of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SHELL"]) {
+  for (const k of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SHELL", ...(process.platform === "win32" ? WINDOWS_NAMES : [])]) {
     if (base[k] !== undefined) keep[k] = base[k];
   }
+  // Canopy reads the agents' own settings under HOME.
+  if (process.platform === "win32" && !keep.HOME && base.USERPROFILE) keep.HOME = base.USERPROFILE;
   return {
     ...keep,
     PHX_SERVER: "true",
@@ -94,6 +104,7 @@ export function canopyEnv(o: {
     MIOSA_API_URL: "",
     MIOSA_API_KEY: "",
     RELEASE_DISTRIBUTION: "none",
+    ...o.extra,
   };
 }
 
@@ -147,6 +158,8 @@ export class CanopyManager {
       dataDir: string;
       localServer: () => boolean;
       databaseUrl: () => string | undefined;
+      /** The database the app makes for Canopy in its own Postgres, when it runs one. */
+      managedDatabase?: () => Promise<string | undefined>;
     },
   ) {}
 
@@ -157,12 +170,19 @@ export class CanopyManager {
   // What the local Go server gets: empty until Canopy is healthy.
   getBackendEnv(): Record<string, string> {
     if (this.status.state !== "ready") return {};
-    return { CANOPY_URL: this.url, CANOPY_SHARED_SECRET: this.secret };
+    const spa = path.join(path.dirname(path.dirname(canopyReleaseBin(this.opts.resourcesPath))), "spa");
+    return {
+      CANOPY_URL: this.url,
+      CANOPY_SHARED_SECRET: this.secret,
+      ...(fs.existsSync(path.join(spa, "index.html")) ? { FOS_CANOPY_SPA_DIR: spa } : {}),
+    };
   }
 
   async start(): Promise<CanopyStatus> {
     const releaseBin = canopyReleaseBin(this.opts.resourcesPath);
-    const databaseUrl = this.opts.databaseUrl();
+    const given = this.opts.databaseUrl();
+    const managed = given || !this.opts.localServer() || !fs.existsSync(releaseBin) ? undefined : await this.opts.managedDatabase?.();
+    const databaseUrl = given ?? managed;
     const why = await canopyPreflight({ localServer: this.opts.localServer(), releaseBin, databaseUrl });
     if (why) {
       this.status = { state: "not_available_here", reason: why };
@@ -177,6 +197,12 @@ export class CanopyManager {
       secret: this.secret,
       databaseUrl: databaseUrl!,
       secretKeyBase: loadOrCreateSecretKeyBase(this.opts.dataDir),
+      extra: {
+        ...(managed ? { CANOPY_MIGRATE: "1" } : {}),
+        ...(process.platform === "win32"
+          ? { CANOPY_PTY_HELPER: path.join(this.opts.resourcesPath, "bin", `win32-${process.arch}`, "fos-pty.exe") }
+          : {}),
+      },
     });
     const plan = launcherPlan(releaseBin, ["start"]);
     this.child = spawn(plan.file, plan.args, { ...plan.options, env, stdio: ["ignore", "pipe", "pipe"] });

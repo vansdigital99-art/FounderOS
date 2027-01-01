@@ -62,6 +62,15 @@ mkdir -p "$DEST"
 copy_tree "$REL" "$DEST" \
   --exclude='tmp/' --exclude='log/' --exclude='*.pipe.*' \
   --exclude='erl_crash.dump'
+# Its app, served at /canopy/ by the server (FOS_CANOPY_SPA_DIR).
+SPA="$REPO_DIR/services/canopy/desktop/build"
+if [ "${FOS_BUILD_CANOPY:-}" = "1" ]; then
+  (cd "$REPO_DIR/services/canopy" && npx -y pnpm@9.15.0 install --frozen-lockfile --ignore-scripts && npx -y pnpm@9.15.0 --dir desktop build)
+fi
+[ -f "$SPA/index.html" ] || { echo "ERROR: Canopy's app isn't built ($SPA); rerun with FOS_BUILD_CANOPY=1"; exit 1; }
+mkdir -p "$DEST/spa"
+copy_tree "$SPA" "$DEST/spa"
+[ "$PLATFORM" != "win32" ] || copy_vcruntime "$(dirname "$(find "$DEST" -name erl.exe | head -1)")"
 find "$DEST" \( -type p -o -type s \) -delete 2>/dev/null || true
 SIZE="$(du -sh "$DEST" | cut -f1)"
 echo "Staged Canopy (${PLATFORM}-${ARCH}): $SIZE"

@@ -62,7 +62,7 @@ defmodule Canopy.Runtimes.Auth.Gemini do
         end
 
       {output, elapsed_ms} =
-        timed(fn -> System.cmd(binary, ["--version"], env: env, stderr_to_stdout: true) end)
+        timed(fn -> Canopy.Host.cmd(binary, ["--version"], env: env, stderr_to_stdout: true) end)
 
       has_oauth_creds = oauth_creds_on_disk?()
 

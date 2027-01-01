@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { canopyEnv, canopyPreflight, canopyReleaseBin, CanopyManager, healthy, loadOrCreateSecretKeyBase } from "./manager";
+import { canopySql, canopyUrl } from "../postgres/manager";
 import { assertMode } from "../win32/testing";
 
 // W13-33's code path (the packaged proof waits on a Postgres the packaged
@@ -71,4 +72,14 @@ test("healthy needs the shared secret; SECRET_KEY_BASE is kept at 0600", async (
   const a = loadOrCreateSecretKeyBase(dir);
   assert.equal(loadOrCreateSecretKeyBase(dir), a);
   assertMode(path.join(dir, "secret_key_base"), 0o600);
+});
+
+test("Canopy's database in the app's own Postgres is cut off from FounderOS's", () => {
+  const state = { port: 25442, appVersion: "1", passwords: { owner: "a", bos: "b", fos: "c", canopy: "0123456789abcdef".repeat(3) } };
+  const sql = canopySql(state);
+  assert.match(sql, /REVOKE CONNECT ON DATABASE business_os FROM PUBLIC/);
+  assert.match(sql, /REVOKE ALL ON DATABASE business_os FROM canopy_app/);
+  assert.match(sql, /^\\set ON_ERROR_STOP 1$/m);
+  assert.equal(canopyUrl(state), `postgres://canopy_app:${state.passwords.canopy}@127.0.0.1:25442/canopy`);
+  assert.throws(() => canopySql({ ...state, passwords: { ...state.passwords, canopy: "x'; DROP" } }));
 });

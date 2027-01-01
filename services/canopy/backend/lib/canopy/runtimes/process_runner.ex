@@ -160,6 +160,8 @@ defmodule Canopy.Runtimes.ProcessRunner do
 
     Logger.info("[#{mod}] starting session=#{session_id} binary=#{binary}")
 
+    {binary, args} = Canopy.Host.resolve(binary, args)
+
     port =
       Port.open(
         {:spawn_executable, binary},

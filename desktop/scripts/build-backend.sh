@@ -60,6 +60,9 @@ for target in "${targets[@]}"; do
   if [ "$goos" = windows ]; then
     CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
       go build -trimpath -ldflags="-s -w" -o "$OUTPUT_DIR/$target/fos-ps.exe" ./cmd/fos-ps
+    # Canopy's sessions run on a pseudoconsole through this one.
+    CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+      go build -trimpath -ldflags="-s -w" -o "$OUTPUT_DIR/$target/fos-pty.exe" ./cmd/fos-pty
     # The Studio watcher, without a console window (worker/ipc.ts installs it).
     (cd "$BACKEND_DIR/../../workers/studio" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
       go build -trimpath -ldflags="-s -w -H=windowsgui" -o "$OUTPUT_DIR/$target/fos-watcher.exe" ./cmd/fos-watcher)

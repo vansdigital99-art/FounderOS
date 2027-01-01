@@ -83,7 +83,7 @@ defmodule Canopy.Runtimes.CodexLocal.Binary do
   """
   @spec run_version(Path.t()) :: {:ok, String.t()} | {:error, :not_installed}
   def run_version(binary) do
-    case System.cmd(binary, ["--version"], stderr_to_stdout: true) do
+    case Canopy.Host.cmd(binary, ["--version"], stderr_to_stdout: true) do
       {output, 0} -> {:ok, String.trim(output)}
       {_output, _code} -> {:error, :not_installed}
     end

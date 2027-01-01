@@ -13,6 +13,7 @@ on:
       - "web/**"
       - "workers/studio/**"
       - "optimal-engine/**"
+      - "services/canopy/**"
   workflow_dispatch:
 
 permissions:
@@ -114,6 +115,57 @@ jobs:
         with:
           name: win-postgres
           path: desktop/resources/postgres
+          retention-days: 7
+
+  # Canopy, the coding-agents workspace: its release, its app, and its
+  # sessions on a real pseudoconsole.
+  canopy:
+    runs-on: windows-latest
+    concurrency:
+      group: win-canopy-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "28"
+          elixir-version: "1.19.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/backend-go/go.mod
+          cache-dependency-path: desktop/backend-go/go.sum
+      - id: staged
+        uses: actions/cache@v4
+        with:
+          path: desktop/resources/canopy
+          key: win-canopy-${{ hashFiles('services/canopy/**', 'desktop/scripts/stage-canopy.sh', 'desktop/scripts/copy-tree.sh', 'desktop/backend-go/cmd/fos-pty/**', 'desktop/backend-go/internal/terminal/pty_host_windows.go') }}
+      - if: steps.staged.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            services/canopy/backend/deps
+            services/canopy/backend/_build/prod/lib
+          key: win-canopy-deps-otp28-ex119-${{ hashFiles('services/canopy/backend/mix.lock', 'services/canopy/backend/mix.exs') }}
+      - name: Build and stage the release
+        if: steps.staged.outputs.cache-hit != 'true'
+        working-directory: desktop
+        run: node scripts/run.mjs FOS_BUILD_CANOPY=1 scripts/stage-canopy.sh x64
+      - name: Sessions run on a pseudoconsole
+        if: steps.staged.outputs.cache-hit != 'true'
+        working-directory: desktop
+        run: |
+          (cd backend-go && go test -count=1 ./cmd/fos-pty && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/fos-pty.exe" ./cmd/fos-pty)
+          . scripts/copy-tree.sh
+          export CANOPY_PTY_HELPER="$RUNNER_TEMP\\fos-pty.exe"
+          run_msvc "$(cd ../services/canopy/backend && pwd)" elixir -pa "_build/prod/lib/*/ebin" "$(cygpath -w "$PWD/tests/windows/canopy-pty.exs")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-canopy
+          path: desktop/resources/canopy
           retention-days: 7
 
   app:
@@ -238,7 +290,7 @@ jobs:
           retention-days: 14
 
   package:
-    needs: [engine, postgres, app]
+    needs: [engine, postgres, canopy, app]
     runs-on: windows-latest
     concurrency:
       group: win-package-${{ matrix.build }}-${{ github.ref }}
@@ -259,6 +311,8 @@ jobs:
         with: { name: win-engine, path: desktop/resources/engine }
       - uses: actions/download-artifact@v4
         with: { name: win-postgres, path: desktop/resources/postgres }
+      - uses: actions/download-artifact@v4
+        with: { name: win-canopy, path: desktop/resources/canopy }
       - uses: actions/download-artifact@v4
         with: { name: win-app-parts, path: . }
       - working-directory: desktop

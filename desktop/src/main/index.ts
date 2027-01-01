@@ -610,6 +610,7 @@ async function initialize(): Promise<void> {
     dataDir: path.join(app.getPath("userData"), "canopy"),
     localServer: () => ownServer,
     databaseUrl: () => canopyDatabaseUrl(process.env, sidecarWorkDir(app.getPath("userData"))),
+    managedDatabase: async () => (postgresManager?.isAvailable() ? postgresManager.canopyDatabase() : undefined),
   });
   canopyManager = canopy;
   // W02-19 (D9): the local server also serves the package's web build.

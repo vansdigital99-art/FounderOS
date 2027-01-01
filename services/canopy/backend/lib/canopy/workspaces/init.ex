@@ -245,7 +245,9 @@ defmodule Canopy.Workspaces.Init do
   defp step_run_setup_script(%{setup_script: ""}), do: :ok
 
   defp step_run_setup_script(%{setup_script: script, root_path: root_path}) do
-    case System.cmd("bash", ["-c", script],
+    {bash, flags} = Canopy.Host.shell("bash")
+
+    case System.cmd(bash, flags ++ [script],
            cd: root_path,
            stderr_to_stdout: true,
            env: [{"PATH", System.get_env("PATH", "/usr/bin:/bin")}]

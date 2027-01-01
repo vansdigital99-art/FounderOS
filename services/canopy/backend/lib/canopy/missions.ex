@@ -194,7 +194,9 @@ defmodule Canopy.Missions do
   defp run_validation(%Milestone{validation_spec: %{"type" => "shell", "command" => cmd} = spec}) do
     expected = Map.get(spec, "expected", "")
 
-    case System.cmd("sh", ["-c", cmd], stderr_to_stdout: true) do
+    {sh, flags} = Canopy.Host.shell("sh")
+
+    case System.cmd(sh, flags ++ [cmd], stderr_to_stdout: true) do
       {output, 0} ->
         if expected == "" or String.contains?(output, expected) do
           :ok

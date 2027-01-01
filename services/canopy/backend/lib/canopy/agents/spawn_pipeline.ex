@@ -270,12 +270,12 @@ defmodule Canopy.Agents.SpawnPipeline do
 
   # erlexec does not expand ~ in the {:cd, path} option. Do it here.
   @spec expand_home(String.t() | nil) :: String.t()
-  defp expand_home(nil), do: System.user_home!() || "/tmp"
-  defp expand_home(""), do: System.user_home!() || "/tmp"
-  defp expand_home("~"), do: System.user_home!() || "/tmp"
+  defp expand_home(nil), do: System.user_home!() || Canopy.Host.tmp_dir()
+  defp expand_home(""), do: System.user_home!() || Canopy.Host.tmp_dir()
+  defp expand_home("~"), do: System.user_home!() || Canopy.Host.tmp_dir()
 
   defp expand_home("~/" <> rest) do
-    Path.join(System.user_home!() || "/tmp", rest)
+    Path.join(System.user_home!() || Canopy.Host.tmp_dir(), rest)
   end
 
   defp expand_home(path), do: path
@@ -295,7 +295,7 @@ defmodule Canopy.Agents.SpawnPipeline do
 
         cond do
           is_binary(fallback) and File.dir?(fallback) -> fallback
-          true -> "/tmp"
+          true -> Canopy.Host.tmp_dir()
         end
     end
   end
@@ -551,7 +551,7 @@ defmodule Canopy.Agents.SpawnPipeline do
           "[SpawnPipeline] binary_path=#{binary_path} not in whitelist — falling back to bash"
         )
 
-        {:ok, {"/bin/bash", []}}
+        {:ok, {Canopy.Host.login_shell(), []}}
       end
     end
   end

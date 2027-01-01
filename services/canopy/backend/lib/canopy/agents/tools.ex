@@ -282,7 +282,7 @@ defmodule Canopy.Agents.Tools do
         agent_slug: child_agent,
         workspace_slug: workspace,
         prompt: prompt,
-        cwd: Map.get(params, "cwd", "/tmp")
+        cwd: Map.get(params, "cwd", Canopy.Host.tmp_dir())
       }
 
       # Route through SpawnPipeline so the sub-agent gets the full runtime
