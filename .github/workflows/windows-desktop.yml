@@ -234,12 +234,13 @@ jobs:
     needs: [engine, postgres, app]
     runs-on: windows-latest
     concurrency:
-      group: win-package-${{ github.ref }}
+      group: win-package-${{ matrix.build }}-${{ github.ref }}
       cancel-in-progress: true
     timeout-minutes: 60
     strategy:
       matrix:
         build: [release, upgrade]
+      fail-fast: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
