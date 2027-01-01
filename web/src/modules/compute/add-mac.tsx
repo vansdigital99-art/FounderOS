@@ -13,21 +13,8 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Muted } from '@/components/ui/typography';
+import { bridge, localComputer } from './this-computer';
 import { addMachine, computeKeys, computerQuery, type MachineResult, type MachineRole } from './api';
-
-/**
- * The preload bridge the desktop app exposes for "This Mac" (M06 §6.4 step
- * 2). In a plain browser it's absent and the tab is hidden.
- */
-type FosBridge = { worker?: { installLocal?: (a: { token: string; apiUrl: string }) => Promise<void> } };
-/** "PC" in the Windows app, where this computer is the one being added; "Mac" everywhere else. */
-function localComputer(): { noun: 'Mac' | 'PC'; platform: 'macos' | 'windows' } {
-  const win = !!bridge()?.installLocal && /Windows/.test(navigator.userAgent);
-  return win ? { noun: 'PC', platform: 'windows' } : { noun: 'Mac', platform: 'macos' };
-}
-function bridge(): FosBridge['worker'] | undefined {
-  return (globalThis as { fos?: FosBridge }).fos?.worker;
-}
 
 /**
  * Add a Mac (§3.4): a name and what it's for, the token shown once, the

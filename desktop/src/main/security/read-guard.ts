@@ -69,12 +69,14 @@ export function globRegExp(pattern: string): RegExp {
 
 /** Why a path relative to home is on the never-read list, or null. */
 export function neverReadReason(rel: string, list: NeverRead = NEVER_READ): string | null {
-  const r = rel.split(path.sep).join("/").replace(/^\.\/+/, "");
-  for (const f of list.files) if (globRegExp(f).test(r)) return `file ${f}`;
-  for (const d of list.dirs) if (r === d || r.startsWith(`${d}/`)) return `folder ${d}`;
+  // Names ignore case on Windows, so the list does too.
+  const fold = (s: string) => (process.platform === "win32" ? s.toLowerCase() : s);
+  const r = fold(rel.split(path.sep).join("/").replace(/^\.\/+/, ""));
+  for (const f of list.files) if (globRegExp(fold(f)).test(r)) return `file ${f}`;
+  for (const d of list.dirs) if (r === fold(d) || r.startsWith(`${fold(d)}/`)) return `folder ${d}`;
   const segs = r.split("/");
   for (const a of list.anywhere) {
-    const re = globRegExp(a);
+    const re = globRegExp(fold(a));
     if (segs.some((s) => re.test(s))) return `name ${a}`;
   }
   return null;

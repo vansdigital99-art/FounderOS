@@ -44,6 +44,7 @@ func NewWhisperService() *WhisperService {
 // findWhisperBinary looks for whisper binary in common locations
 func findWhisperBinary() string {
 	// Check common paths - whisper-cli is the homebrew binary name
+	homeDir, _ := os.UserHomeDir()
 	paths := []string{
 		"/opt/homebrew/bin/whisper-cli",
 		"/usr/local/bin/whisper-cli",
@@ -58,8 +59,10 @@ func findWhisperBinary() string {
 	whisperCppPaths := []string{
 		"/usr/local/bin/whisper-cpp",
 		"/opt/homebrew/bin/whisper-cpp",
-		filepath.Join(os.Getenv("HOME"), ".local/bin/whisper"),
-		filepath.Join(os.Getenv("HOME"), "whisper.cpp/main"),
+		filepath.Join(homeDir, ".local/bin/whisper"),
+		filepath.Join(homeDir, "whisper.cpp/main"),
+		filepath.Join(homeDir, "whisper.cpp", "whisper-cli.exe"),
+		filepath.Join(homeDir, "whisper.cpp", "build", "bin", "Release", "whisper-cli.exe"),
 	}
 	paths = append(paths, whisperCppPaths...)
 
@@ -79,7 +82,7 @@ func findWhisperBinary() string {
 // findWhisperModel looks for whisper model in common locations
 func findWhisperModel() string {
 	// Check common model locations
-	homeDir := os.Getenv("HOME")
+	homeDir, _ := os.UserHomeDir()
 	modelPaths := []string{
 		filepath.Join(homeDir, "Library/Application Support/com.osvoice.desktop/transcription-models/ggml-tiny.bin"),
 		filepath.Join(homeDir, "Library/Application Support/com.osvoice.desktop/transcription-models/ggml-base.bin"),

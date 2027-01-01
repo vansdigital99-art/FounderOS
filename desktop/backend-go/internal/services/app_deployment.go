@@ -551,7 +551,7 @@ func (s *AppDeploymentService) StopApp(appID uuid.UUID) error {
 
 	if app.cmd != nil && app.cmd.Process != nil {
 		s.logger.Info("Stopping app", "app_id", appID, "pid", app.ProcessID)
-		if err := app.cmd.Process.Kill(); err != nil {
+		if err := killTree(app.cmd.Process); err != nil {
 			return fmt.Errorf("failed to kill process: %w", err)
 		}
 	}

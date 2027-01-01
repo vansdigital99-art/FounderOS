@@ -6913,6 +6913,7 @@ components:
           type: string
           enum:
             - macos
+            - windows
         role:
           type: string
           enum:

@@ -40,6 +40,7 @@ import { Muted } from '@/components/ui/typography';
 import { sse } from '@/api/stream';
 import { useScreenContext } from '@/modules/agents/public';
 import { addMachine, type MachineResult } from '@/modules/compute/api';
+import { bridge, localComputer } from '@/modules/compute/this-computer';
 import {
   addCloudWorkers,
   answerRun,
@@ -659,11 +660,26 @@ function RegisterMacDialog({ onClose }: { onClose: () => void }) {
   const [canGrade, setCanGrade] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [installed, setInstalled] = React.useState(false);
+  const { noun, platform } = localComputer();
+  const installHere = async () => {
+    if (!made) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await bridge()?.installLocal?.({ token: made.token, apiUrl: made.install.api_url });
+      setInstalled(true);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const make = async () => {
     setBusy(true);
     setError(null);
     try {
-      setMade(await addMachine({ name: name.trim(), platform: 'macos', role: 'studio_worker' }));
+      setMade(await addMachine({ name: name.trim(), platform, role: 'studio_worker' }));
       void qc.invalidateQueries({ queryKey: ['compute'] });
     } catch (e) {
       setError(messageOf(e));
@@ -689,23 +705,31 @@ function RegisterMacDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(o) => (!o ? onClose() : undefined)}>
       <DialogContent data-testid="register-mac-dialog">
         <DialogHeader>
-          <DialogTitle>Register a Mac</DialogTitle>
-          <DialogDescription>Your Mac pulls Studio work from FounderOS. It never costs compute credits.</DialogDescription>
+          <DialogTitle>Register a {noun}</DialogTitle>
+          <DialogDescription>Your {noun} pulls Studio work from FounderOS. It never costs compute credits.</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-4">
           {!made ? (
             <Field>
               <FieldLabel>Name</FieldLabel>
-              <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Edit bay Mac" aria-label="Mac name" />
+              <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={`Edit bay ${noun}`} aria-label={`${noun} name`} />
             </Field>
           ) : (
             <>
               <Muted>The machine token. You won't see this again.</Muted>
               <CodeBlock code={made.token} language="text" filename="Machine token" wrap />
-              <Muted>On the Mac, run this in Terminal.</Muted>
-              <CodeBlock code={made.install.command} language="sh" filename="Terminal" wrap />
+              {platform === 'windows' ? (
+                <Button onClick={() => void installHere()} busy={busy} disabled={installed}>
+                  {installed ? 'Installed on this PC' : 'Install on this PC'}
+                </Button>
+              ) : (
+                <>
+                  <Muted>On the Mac, run this in Terminal.</Muted>
+                  <CodeBlock code={made.install.command} language="sh" filename="Terminal" wrap />
+                </>
+              )}
               <Switch checked={canGrade} onCheckedChange={setCanGrade} data-testid="can-grade">
-                This Mac can grade (DaVinci Resolve)
+                This {noun} can grade (DaVinci Resolve)
               </Switch>
             </>
           )}

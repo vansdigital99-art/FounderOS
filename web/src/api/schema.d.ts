@@ -11095,7 +11095,7 @@ export interface components {
         ComputeMachineBody: {
             name: string;
             /** @enum {string} */
-            platform?: "macos";
+            platform?: "macos" | "windows";
             /** @enum {string} */
             role?: "general" | "studio_worker";
         };
