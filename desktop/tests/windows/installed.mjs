@@ -1,7 +1,7 @@
 // The installed Windows app, end to end, on a machine that never built it:
 //   install    the setup .exe, silently; program, shortcut and uninstall entry exist
 //   launch     the window loads the web app from the app's own server and database
-//   account    the first account signs up; its session and workspace answer
+//   account    the owner is signed in, with a workspace
 //   engine     the bundled OptimalEngine answers, and refuses a call without its key
 //   memory     a note is taken in by the engine and search finds it again
 //   modules    every page opens, with no error screen and no failing request
@@ -28,7 +28,6 @@ fs.mkdirSync(report, { recursive: true });
 const installRoot = path.join(process.env.LOCALAPPDATA, "FounderOS");
 const userData = path.join(process.env.APPDATA, "FounderOS");
 const CDP = 9333;
-const ACCOUNT = { name: "Install Test", email: "install-test@example.com", password: "Correct-Horse-42-Battery" };
 const MARK = `fos-${Date.now()}`;
 
 const results = [];
@@ -129,7 +128,10 @@ const call = (method, url, body) =>
       const headers = { "content-type": "application/json" };
       const ws = localStorage.getItem("fos-workspace-id");
       if (ws) headers["x-workspace-id"] = ws;
-      if (m !== "GET") headers["idempotency-key"] = crypto.randomUUID();
+      if (m !== "GET") {
+        headers["idempotency-key"] = crypto.randomUUID();
+        headers["x-csrf-token"] = (await (await fetch("/api/v1/auth/csrf", { credentials: "include" })).json()).csrf_token;
+      }
       const r = await fetch(u, { method: m, headers, credentials: "include", body: b ? JSON.stringify(b) : undefined });
       const t = await r.text();
       let json = null;
@@ -266,12 +268,12 @@ try {
     return { url: page.url() };
   });
   await step("account", async () => {
-    const r = await call("POST", "/api/v1/auth/sign-up/email", ACCOUNT);
-    assert(r.status < 300, `sign-up: ${r.status} ${r.text}`);
-    await page.reload();
-    await sleep(8000);
-    await shot("2-signed-up");
-    const ws = await call("GET", "/api/v1/workspaces");
+    // On its own computer the app signs the owner in by itself.
+    let ws;
+    await until("the owner to be signed in", 60_000, async () => (ws = await call("GET", "/api/v1/workspaces")).status === 200).catch((e) => {
+      throw new Error(`${e.message}: ${ws?.status} ${ws?.text}`);
+    });
+    await shot("2-signed-in");
     assert(ws.status === 200, `workspaces: ${ws.status} ${ws.text}`);
     const list = Array.isArray(ws.json) ? ws.json : (ws.json.workspaces ?? ws.json.items ?? []);
     assert(list.length > 0, `no workspace: ${ws.text}`);

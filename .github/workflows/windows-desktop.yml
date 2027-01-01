@@ -159,6 +159,7 @@ jobs:
         working-directory: desktop
         run: |
           (cd backend-go && go test -count=1 ./cmd/fos-pty && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/fos-pty.exe" ./cmd/fos-pty)
+          npm install -g @anthropic-ai/claude-code @openai/codex
           . scripts/copy-tree.sh
           export CANOPY_PTY_HELPER="$RUNNER_TEMP\\fos-pty.exe"
           run_msvc "$(cd ../services/canopy/backend && pwd)" elixir -pa "_build/prod/lib/*/ebin" "$(cygpath -w "$PWD/tests/windows/canopy-pty.exs")"

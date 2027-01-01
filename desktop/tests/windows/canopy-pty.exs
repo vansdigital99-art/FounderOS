@@ -43,9 +43,14 @@ Process.sleep(3_000)
 if String.contains?(list, "\"#{os_pid}\""), do: raise("the shell outlived its session")
 
 {:error, why} = WindowsPty.run([~c"C:/no/such.exe"], opts)
-{file, _} = Canopy.Host.resolve("npm", ["--version"])
-if String.ends_with?(String.downcase(file), ".cmd"), do: raise("npm.cmd wasn't resolved")
-{version, 0} = Canopy.Host.cmd("npm", ["--version"])
+# The agents' own programs, as npm installs them.
+versions =
+  for cli <- ["claude", "codex"] do
+    {file, _} = Canopy.Host.resolve(cli, [])
+    if String.ends_with?(String.downcase(file), ".cmd"), do: raise("#{file} wasn't resolved")
+    {out, 0} = Canopy.Host.cmd(cli, ["--version"], stderr_to_stdout: true)
+    String.trim(out)
+  end
 {shell, flags} = Canopy.Host.shell("sh")
 {"hi\n", 0} = System.cmd(shell, flags ++ ["echo hi"])
-IO.puts("pseudoconsole sessions work; missing program: #{why}; npm #{String.trim(version)}; shell #{shell}")
+IO.puts("pseudoconsole sessions work; missing program: #{why}; agents #{Enum.join(versions, ", ")}; shell #{shell}")
