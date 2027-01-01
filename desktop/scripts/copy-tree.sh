@@ -18,15 +18,25 @@ sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
+# unzip_to ZIP DEST PATH...: extracts PATHs (files or folders) from ZIP on
+# Windows, with the tar.exe that ships with it (bsdtar reads zip files; Git
+# Bash has no unzip).
+unzip_to() {
+  local zip="$1" dest="$2"
+  shift 2
+  /c/Windows/System32/tar.exe -xf "$(cygpath -w "$zip")" -C "$(cygpath -w "$dest")" "$@"
+}
+
 # run_msvc DIR COMMAND...: runs COMMAND in DIR in cmd.exe with the MSVC x64
-# tools set up, and Git Bash's own folders taken off PATH so nmake never picks
-# up its link.exe (Windows only). Exported variables reach it.
+# tools set up, and Git Bash's own folders moved to the end of PATH so its
+# link.exe is never the one found, while `git submodule` still finds sh
+# (Windows only). Exported variables reach it.
 run_msvc() {
   local dir="$1" clean vs script rc
   shift
   vs="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
   [ -n "$vs" ] || { echo "Visual Studio's C++ x64 tools were not found" >&2; return 1; }
-  clean="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vE '^(/usr/bin|/bin|/mingw64/bin|/usr/local/bin)$|^/usr/bin/|/Git/(usr/|mingw64/)?bin$' | paste -sd: -)"
+  clean="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vE '^(/usr/bin|/bin|/mingw64/bin|/usr/local/bin)$|^/usr/bin/|/Git/(usr/|mingw64/)?bin$' | paste -sd: -):/mingw64/bin:/usr/bin"
   script="$(mktemp --suffix=.cmd)"
   printf '@echo off\r\ncall "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul || exit /b 1\r\ncd /d "%s" || exit /b 1\r\ncall %s\r\n' \
     "$vs" "$(cygpath -w "$dir")" "$*" > "$script"

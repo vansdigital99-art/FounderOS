@@ -37,7 +37,7 @@ if [ ! -f "$ZIP" ]; then
   mv "$ZIP.part" "$ZIP"
 fi
 rm -rf "$CACHE/pgsql" "$CACHE/pgvector"
-unzip -q "$ZIP" 'pgsql/bin/*' 'pgsql/lib/*' 'pgsql/share/*' 'pgsql/include/*' 'pgsql/*license*' -d "$CACHE"
+unzip_to "$ZIP" "$CACHE" pgsql/bin pgsql/lib pgsql/share pgsql/include 'pgsql/*license*'
 GOT="$(sha256_of "$CACHE/pgsql/bin/postgres.exe")"
 if [ "$GOT" != "$PG_EXE_SHA256" ]; then
   echo "ERROR: postgres.exe has SHA-256 $GOT, expected $PG_EXE_SHA256; refusing it" >&2

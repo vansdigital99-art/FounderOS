@@ -79,8 +79,8 @@ echo "Staging the PTY daemon -> $DEST"
 rm -rf "$DEST"
 mkdir -p "$DEST/node_modules"
 if [ "$PLATFORM" = "win32" ]; then
-  unzip -p "$CACHE/$TARBALL" "${TARBALL%.zip}/node.exe" > "$DEST/node.exe"
-  unzip -p "$CACHE/$TARBALL" "${TARBALL%.zip}/LICENSE" > "$DEST/node.LICENSE"
+  unzip_to "$CACHE/$TARBALL" "$DEST" --strip-components=1 "${TARBALL%.zip}/node.exe" "${TARBALL%.zip}/LICENSE"
+  mv "$DEST/LICENSE" "$DEST/node.LICENSE"
 else
   tar -xzf "$CACHE/$TARBALL" -C "$DEST" --strip-components=2 "node-v${NODE_VERSION}-${TARGET}/bin/node"
   # Node's licence (MIT, and its bundled components' terms) ships beside it.
