@@ -18,5 +18,5 @@
     "baseUrl": ".",
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "tests", "vite.config.ts", "csp.ts", "vite-csp.ts", "vitest.config.ts", "playwright.config.ts", "eslint.config.js"]
+  "include": ["src", "tests", "vite.config.ts", "csp.ts", "vite-csp.ts", "vite-wording.ts", "vitest.config.ts", "playwright.config.ts", "eslint.config.js"]
 }

@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import { parseFrameSrc } from './csp';
 import { fosCsp } from './vite-csp';
+import { wording } from './vite-wording';
 import { buildManifest, groundColours, headTags } from './src/pwa/manifest';
 
 const port = Number(process.env.FOS_WEB_PORT || 5300);
@@ -31,6 +32,7 @@ export default defineConfig(({ mode }) => {
     // Only VITE_* values reach the browser.
     envDir: '..',
     plugins: [
+      wording(),
       // The router plugin must run before the React plugin.
       tanstackRouter({
         target: 'react',

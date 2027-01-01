@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { defineConfig } from "vite";
+import { wording } from "../web/vite-wording";
 
 // Self-contained on purpose: Electron Forge merges its own defaults on top of
 // this file for `npm start` / `npm run package`, and `npm run build:dev` (the
@@ -29,6 +30,7 @@ function ptyDaemonSha256(): string | null {
 
 // https://vitejs.dev/config
 export default defineConfig({
+  plugins: [wording()],
   define: {
     __FOS_PTY_DAEMON_SHA256__: JSON.stringify(ptyDaemonSha256()),
   },
