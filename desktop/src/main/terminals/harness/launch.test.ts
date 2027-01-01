@@ -78,8 +78,8 @@ test("hostile prompts reach argv exactly", async () => {
             assert.deepEqual(r.plan.argv.slice(0, 5), ["-l", "-c", H4_SCRIPT, H4_NAME, fs.realpathSync(bin)]);
           }
           const id = `h-${path.basename(shell)}-${i}`;
-          await runPlan(client, id, r.plan.shell, r.plan.argv, r.plan.cwd, home);
-          assert.ok(await until(() => fs.existsSync(out) && fs.statSync(out).size > 0), `${shell} #${i} ran the harness`);
+          const session = await runPlan(client, id, r.plan.shell, r.plan.argv, r.plan.cwd, home);
+          assert.ok(await until(() => fs.existsSync(out) && fs.statSync(out).size > 0), `${shell} #${i} ran the harness; the pane shows ${JSON.stringify(session.text().slice(-600))}`);
           const argv = JSON.parse(fs.readFileSync(out, "utf8")) as string[];
           const expected = prompt === "" ? ["--model", "x"] : ["--model", "x", "--", prompt];
           assert.deepEqual(argv, expected, `${shell} #${i}`);

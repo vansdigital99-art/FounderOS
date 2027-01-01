@@ -246,6 +246,16 @@ jobs:
           export FOS_TEST_PS="$(cygpath -w "$RUNNER_TEMP/fos-ps.exe")"
           export TEMP="$(cygpath -lw "$LOCALAPPDATA/Temp")"; export TMP="$TEMP"
           npx tsx --test --test-timeout=120000 --test-force-exit "src/**/*.test.ts" "tests/**/*.test.ts"
+      # Thirty panes at once, over and over: each must start its program.
+      - name: Terminal launches under load
+        if: always()
+        working-directory: desktop
+        timeout-minutes: 15
+        run: |
+          export TEMP="$(cygpath -lw "$LOCALAPPDATA/Temp")"; export TMP="$TEMP" FOS_TEST_PS="$(cygpath -w "$RUNNER_TEMP/fos-ps.exe")"
+          bad=0
+          for i in 1 2 3 4 5 6 7 8; do npx tsx --test --test-timeout=120000 --test-force-exit --test-name-pattern "hostile prompts" src/main/terminals/harness/launch.test.ts > "$RUNNER_TEMP/launch.txt" || { bad=$((bad+1)); grep -A12 "^not ok" "$RUNNER_TEMP/launch.txt"; }; done
+          echo "$bad of 8 rounds failed"; [ $bad = 0 ]
       - name: Go terminal and studio tests
         if: always()
         working-directory: desktop/backend-go
